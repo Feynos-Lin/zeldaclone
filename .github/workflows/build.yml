@@ -9,7 +9,7 @@ permissions:
   contents: write
 
 env:
-  GODOT_VERSION: 4.4.1
+  GODOT_VERSION: "4.8"
 
 jobs:
   build:
@@ -21,6 +21,16 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Make room on the disk
+        run: sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/share/swift
+
+      # Compressing the textures takes a long time, so keep the results between builds.
+      - uses: actions/cache@v4
+        with:
+          path: .godot/imported
+          key: imported-${{ hashFiles('assets/**') }}
+          restore-keys: imported-
 
       - name: Install Godot and export templates
         run: |
@@ -39,7 +49,7 @@ jobs:
       - name: Configure Android export
         run: |
           mkdir -p "$HOME/.config/godot"
-          cat > "$HOME/.config/godot/editor_settings-4.4.tres" <<EOF
+          cat > "$HOME/.config/godot/editor_settings-4.8.tres" <<EOF
           [gd_resource type="EditorSettings" format=3]
 
           [resource]
@@ -53,7 +63,7 @@ jobs:
       - name: Set version
         id: ver
         run: |
-          v="0.1.${{ github.run_number }}"
+          v="0.2.${{ github.run_number }}"
           echo "version=$v" >> "$GITHUB_OUTPUT"
           sed -i "s/^version\/code=.*/version\/code=${{ github.run_number }}/" export_presets.cfg
           sed -i "s/^version\/name=.*/version\/name=\"$v\"/" export_presets.cfg
@@ -66,6 +76,10 @@ jobs:
           mkdir -p build/linux
           godot --headless --export-release "Linux" build/linux/wrenmoor
           test -s build/linux/wrenmoor
+          # the game must start: it loads the whole world, then quits
+          WREN_SMOKE=1 WREN_FRESH=1 timeout 300 ./build/linux/wrenmoor --headless | tee smoke.log
+          grep -q "smoke ok" smoke.log
+          ! grep -E "SCRIPT ERROR|Failed loading" smoke.log
 
       - name: Export Android APK
         env:

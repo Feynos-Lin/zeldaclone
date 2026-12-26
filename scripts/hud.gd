@@ -68,7 +68,7 @@ func _ready() -> void:
 	over_sub = make_label(self, 10, HORIZONTAL_ALIGNMENT_CENTER)
 	over_title.visible = false
 	over_sub.visible = false
-	hint = make_label(self, 8, HORIZONTAL_ALIGNMENT_CENTER)
+	hint = make_label(self, 7, HORIZONTAL_ALIGNMENT_CENTER)
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
 	hint.add_theme_color_override("font_color", Color(0.85, 0.85, 0.9))
@@ -229,9 +229,9 @@ func _process(delta: float) -> void:
 	over_sub.size = Vector2(w, 14)
 
 	hint_time = maxf(hint_time - delta, 0.0)
-	hint.position = Vector2(16, h - 50)
-	hint.size = Vector2(w - 32, 26)
-	hint.modulate.a = clampf(hint_time, 0.0, 1.0) * (0.0 if dialog_panel.visible else 1.0)
+	hint.position = Vector2(w * 0.18, h - 84)
+	hint.size = Vector2(w * 0.64, 40)
+	hint.modulate.a = clampf(hint_time, 0.0, 1.0) * (0.0 if dialog_panel.visible or boss != null else 1.0)
 
 	toast_time = maxf(toast_time - delta, 0.0)
 	toast_label.position = Vector2(20, h * 0.6)

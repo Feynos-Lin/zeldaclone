@@ -12,7 +12,9 @@ var home := Vector3.ZERO      # centre of where it likes to be
 var home_r := 18.0            # how far it roams from home
 var body: Node3D
 var legs: Array = []
+var torso: Node3D
 var head: Node3D
+var head_rest := Vector3.ZERO
 var tail: Node3D
 var target := Vector3.ZERO
 var speed := 0.0
@@ -21,111 +23,75 @@ var t := 0.0
 var step := 0.0
 var sound_t := 0.0
 var follow_t := 0.0
+var lean := 0.0
 
 
 func _ready() -> void:
 	add_to_group("animals")
 	t = randf() * 10.0
 	sound_t = randf_range(4.0, 12.0)
-	match kind:
-		"hen":
-			build_hen()
-		"dog":
-			build_dog()
-		_:
-			build_cat()
-	B.merge_children(body)
-	B.blob_shadow(self, 0.18 if kind == "hen" else 0.3)
+	build()
 	pick_target()
 
 
 # ------------------------------------------------------------------ models
 
-func build_hen() -> void:
+static var mats := {}
+
+
+static func surface(n: String) -> Material:
+	if mats.has(n):
+		return mats[n]
+	if n == "strand":
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://shaders/fur.gdshader")
+		mats[n] = sm
+		return sm
+	var m := StandardMaterial3D.new()
+	m.vertex_color_use_as_albedo = true
+	m.roughness = {"wet": 0.08, "horn": 0.55, "comb": 0.5}.get(n, 0.9)
+	m.metallic_specular = 0.5 if n in ["wet", "horn", "comb"] else 0.15
+	if n == "comb":
+		m.subsurf_scatter_enabled = true
+		m.subsurf_scatter_strength = 0.4
+	mats[n] = m
+	return m
+
+
+## The model (tools/animals) faces +z; the game's animals face -z, so it sits in a turned holder.
+func build() -> void:
 	body = Node3D.new()
 	add_child(body)
-	var feathers := B.paint_mat(Color(0.78, 0.45, 0.2) if loose else Color(0.95, 0.93, 0.88), "cloth", 50 if loose else 51)
-	var red := B.mat(Color(0.85, 0.15, 0.12))
-	var beak := B.mat(Color(0.95, 0.7, 0.2))
-	var b := B.mesh(body, B.sphere(1.0, 9, 6), Vector3(0, 0.28, 0), feathers)
-	b.scale = Vector3(0.16, 0.15, 0.21)
-	var tl := B.mesh(body, B.prism(Vector3(0.14, 0.16, 0.06)), Vector3(0, 0.38, 0.17), feathers, Vector3(-30, 0, 0))
-	tl.scale = Vector3.ONE
-	head = Node3D.new()
-	head.position = Vector3(0, 0.42, -0.14)
-	body.add_child(head)
-	B.mesh(head, B.sphere(0.075, 8, 5), Vector3.ZERO, feathers)
-	B.mesh(head, B.prism(Vector3(0.025, 0.06, 0.06)), Vector3(0, 0.07, 0.0), red)
-	B.mesh(head, B.prism(Vector3(0.03, 0.05, 0.03)), Vector3(0, -0.01, -0.08), beak, Vector3(-90, 0, 0))
-	B.mesh(head, B.sphere(0.02, 5, 3), Vector3(0, -0.06, -0.04), red)
-	for s in [-1, 1]:
-		var leg := Node3D.new()
-		leg.position = Vector3(s * 0.05, 0.17, 0)
-		body.add_child(leg)
-		B.mesh(leg, B.cyl(0.012, 0.012, 0.17, 4), Vector3(0, -0.085, 0), beak)
-		legs.append(leg)
-
-
-func build_dog() -> void:
-	body = Node3D.new()
-	add_child(body)
-	var fur := B.paint_mat(Color(0.55, 0.36, 0.2), "hair", 52)
-	var light := B.paint_mat(Color(0.86, 0.78, 0.64), "hair", 53)
-	var dark := B.mat(Color(0.1, 0.08, 0.07))
-	var torso := B.mesh(body, B.capsule(0.16, 0.62), Vector3(0, 0.38, 0), fur, Vector3(90, 0, 0))
-	torso.scale = Vector3(1.0, 1.0, 1.05)
-	head = Node3D.new()
-	head.position = Vector3(0, 0.55, -0.38)
-	body.add_child(head)
-	B.mesh(head, B.sphere(0.13, 8, 6), Vector3.ZERO, fur)
-	var snout := B.mesh(head, B.capsule(0.06, 0.18), Vector3(0, -0.03, -0.12), light, Vector3(90, 0, 0))
-	snout.scale = Vector3.ONE
-	B.mesh(head, B.sphere(0.03, 5, 3), Vector3(0, -0.01, -0.22), dark)
-	for s in [-1, 1]:
-		B.mesh(head, B.sphere(0.018, 5, 3), Vector3(s * 0.05, 0.04, -0.11), dark)
-		var ear := B.mesh(head, B.prism(Vector3(0.07, 0.12, 0.03)), Vector3(s * 0.08, 0.1, 0.02), fur, Vector3(0, 0, -s * 25))
-		ear.scale = Vector3.ONE
-	tail = Node3D.new()
-	tail.position = Vector3(0, 0.45, 0.36)
-	body.add_child(tail)
-	B.mesh(tail, B.cyl(0.025, 0.04, 0.26, 5), Vector3(0, 0.1, 0.06), fur, Vector3(35, 0, 0))
-	for lz in [-0.24, 0.24]:
-		for s in [-1, 1]:
-			var leg := Node3D.new()
-			leg.position = Vector3(s * 0.09, 0.28, lz)
-			body.add_child(leg)
-			B.mesh(leg, B.cyl(0.045, 0.04, 0.28, 5), Vector3(0, -0.14, 0), fur)
-			B.mesh(leg, B.sphere(0.045, 5, 3), Vector3(0, -0.27, -0.02), light)
-			legs.append(leg)
-
-
-func build_cat() -> void:
-	body = Node3D.new()
-	add_child(body)
-	var cols := [Color(0.45, 0.45, 0.46), Color(0.85, 0.55, 0.25), Color(0.15, 0.14, 0.14)]
-	var fur := B.paint_mat(cols[randi() % cols.size()], "hair", 54)
-	var pink := B.mat(Color(0.9, 0.6, 0.6))
-	var torso := B.mesh(body, B.capsule(0.09, 0.42), Vector3(0, 0.25, 0), fur, Vector3(90, 0, 0))
-	torso.scale = Vector3.ONE
-	head = Node3D.new()
-	head.position = Vector3(0, 0.36, -0.24)
-	body.add_child(head)
-	B.mesh(head, B.sphere(0.095, 8, 6), Vector3.ZERO, fur)
-	for s in [-1, 1]:
-		B.mesh(head, B.prism(Vector3(0.05, 0.08, 0.02)), Vector3(s * 0.05, 0.09, 0.0), fur)
-		B.mesh(head, B.sphere(0.014, 5, 3), Vector3(s * 0.035, 0.015, -0.085), B.glow(Color(0.7, 0.85, 0.3)))
-	B.mesh(head, B.sphere(0.012, 4, 3), Vector3(0, -0.015, -0.095), pink)
-	tail = Node3D.new()
-	tail.position = Vector3(0, 0.3, 0.24)
-	body.add_child(tail)
-	B.mesh(tail, B.cyl(0.018, 0.022, 0.32, 5), Vector3(0, 0.15, 0.04), fur, Vector3(15, 0, 0))
-	for lz in [-0.15, 0.15]:
-		for s in [-1, 1]:
-			var leg := Node3D.new()
-			leg.position = Vector3(s * 0.05, 0.2, lz)
-			body.add_child(leg)
-			B.mesh(leg, B.cyl(0.022, 0.02, 0.2, 4), Vector3(0, -0.1, 0), fur)
-			legs.append(leg)
+	var file := kind
+	if kind == "hen":
+		file = "hen_brown" if loose else ["hen_white", "hen_brown"][randi() % 2]
+	var m: Node3D = load("res://assets/animals/%s.glb" % file).instantiate()
+	m.rotation.y = PI
+	m.scale = Vector3.ONE * randf_range(0.94, 1.06)
+	body.add_child(m)
+	torso = m.find_child("Body", true, false)
+	head = m.find_child("Head", true, false)
+	tail = m.find_child("Tail", true, false)
+	for i in 4:
+		var l := m.find_child("Leg%d" % i, true, false)
+		if l:
+			legs.append(l)
+	for q in [head, tail]:     # they ride on the body
+		if q:
+			q.reparent(torso)
+	head_rest = head.position
+	var phone := OS.has_feature("mobile") or OS.has_environment("WREN_LIGHT")
+	for mi: MeshInstance3D in m.find_children("*", "MeshInstance3D", true, false):
+		var n := String(mi.name)
+		for k in ["strand", "wet", "horn", "comb", "fur"]:
+			if n.contains(k):
+				mi.material_override = surface(k)
+				break
+		if n.contains("strand") and not n.contains("strand2"):
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			mi.visibility_range_end = 9.0 if phone else 28.0
+		else:
+			mi.visibility_range_end = 45.0 if phone else 90.0
 
 
 # ------------------------------------------------------------------ behaviour
@@ -206,32 +172,48 @@ func _physics_process(delta: float) -> void:
 
 func animate(delta: float) -> void:
 	var moving := speed > 0.1
-	step += delta * speed * (14.0 if kind == "hen" else 7.0)
+	step += delta * speed * {"hen": 11.0, "dog": 5.2, "cat": 8.0}[kind]
+	var run := clampf(speed / 3.0, 0.45, 1.0)
 	for i in legs.size():
 		var leg: Node3D = legs[i]
-		var ph := step + (PI if i % 2 == 1 else 0.0) + (PI * 0.5 if i >= 2 else 0.0)
-		leg.rotation.x = sin(ph) * 0.6 if moving else lerpf(leg.rotation.x, 0.0, 10.0 * delta)
+		# four legs trot in diagonal pairs
+		var ph := step + (PI if i in ([1] if legs.size() == 2 else [1, 2]) else 0.0)
+		leg.rotation.x = lerpf(leg.rotation.x, sin(ph) * 0.62 * run if moving else 0.0, minf(1.0, 18.0 * delta))
 	match kind:
 		"hen":
 			# peck at the ground while standing about, bob while walking
+			var peck := 0.0
 			if moving:
-				head.rotation.x = sin(step * 2.0) * 0.15
-				body.position.y = absf(sin(step)) * 0.02
+				head.position = head_rest + Vector3(0, 0, sin(step * 2.0) * 0.012)
+				body.position.y = absf(sin(step)) * 0.012
+				body.rotation.z = sin(step) * 0.05
 			else:
-				var peck := maxf(0.0, sin(t * 2.3)) if fmod(t, 3.0) < 1.4 else 0.0
-				head.rotation.x = peck * 0.9
-				head.position.z = -0.14 - peck * 0.05
-				head.position.y = 0.42 - peck * 0.12
+				if fmod(t, 5.0) < 2.4:
+					peck = clampf(sin(fmod(t, 5.0) * 1.31) * 1.8, 0.0, 1.0)
+					peck = clampf(peck + sin(t * 15.0) * 0.10 * peck, 0.0, 1.05)
+				head.rotation.y = sin(t * 0.9) * 0.5 * (1.0 - peck)
+				body.rotation.z = 0.0
+			lean = lerpf(lean, peck, minf(1.0, 9.0 * delta))
+			torso.basis = Basis(Vector3.RIGHT, lean * 0.62)
+			torso.position = Vector3(0, 0.17, 0) - torso.basis * Vector3(0, 0.17, 0)   # tips forward over the legs
+			head.rotation.x = lean * 1.15
 		"dog":
-			tail.rotation.y = sin(t * (14.0 if follow_t > 0.0 else 6.0)) * 0.6
-			head.rotation.x = sin(t * 1.3) * 0.1 if not moving else sin(step) * 0.06
-			body.position.y = absf(sin(step)) * 0.03 if moving else 0.0
+			tail.rotation.y = sin(t * (13.0 if follow_t > 0.0 else 5.0)) * (0.55 if follow_t > 0.0 else 0.25)
+			head.rotation.x = sin(t * 1.3) * 0.07 if not moving else sin(step * 2.0) * 0.04
+			head.rotation.y = sin(t * 0.6) * 0.35 * (0.0 if moving else 1.0)
+			torso.position.y = absf(sin(step)) * 0.02 if moving else sin(t * 4.0) * 0.0015
 		_:
-			tail.rotation.z = sin(t * 1.5) * 0.4
-			if not moving and pause_t > 2.0:
-				body.position.y = lerpf(body.position.y, -0.08, 4.0 * delta)   # settle down to sit
-			else:
-				body.position.y = lerpf(body.position.y, 0.0, 6.0 * delta)
+			tail.rotation.z = sin(t * 1.5) * 0.35
+			head.rotation.y = sin(t * 0.5) * 0.5 * (0.0 if moving else 1.0)
+			lean = move_toward(lean, 1.0 if not moving and pause_t > 1.5 else 0.0, delta * 1.6)
+			var e := smoothstep(0.0, 1.0, lean)
+			body.position.y = -0.125 * e        # lies down with its paws tucked under
+			for l: Node3D in legs:
+				l.scale.y = lerpf(1.0, 0.45, e)
+	# lie along the slope
+	var f := -global_basis.z * 0.25
+	var dy: float = main.ground_y(global_position + f) - main.ground_y(global_position - f)
+	body.rotation.x = lerpf(body.rotation.x, atan2(dy, 0.5), minf(1.0, 6.0 * delta))
 
 
 ## Farmer Hobb's escaped hens can be grabbed when the hero gets close.

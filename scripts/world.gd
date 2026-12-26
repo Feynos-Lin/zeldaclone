@@ -441,6 +441,7 @@ func lamp(p: Vector3, energy: float, r: float, flicker: float, shadow := false) 
 	l.distance_fade_enabled = true
 	l.distance_fade_begin = 38.0
 	l.distance_fade_length = 8.0
+	l.distance_fade_shadow = 14.0     # lamps cast shadows only when you stand near them
 	world.add_child(l)
 	main.lanterns.append([l, energy, flicker])
 	return l
@@ -700,21 +701,22 @@ func build_ward_ring() -> void:
 		m.scale = Vector3(0.72, 2.5 * s, 0.52)
 		m.gi_mode = GeometryInstance3D.GI_MODE_STATIC
 		# three carved strokes, glowing faintly
-		var marks := Node3D.new()
-		root.add_child(marks)
+		var strokes := []
 		for k in 3:
-			var off := Vector2([0.0, -0.05, 0.06][k], 1.0 + [0.0, 0.10, -0.08][k]) * Vector2(1, s)
-			B.mesh(marks, B.box_mesh(Vector3(0.013, [0.30, 0.14, 0.12][k], 0.10)), Vector3(off.x, off.y, 0.165), rune, Vector3(0, 0, [0.0, 38.0, -42.0][k]))
+			var c := Vector2([0.0, -0.07, 0.07][k], (1.0 + [0.0, 0.10, -0.08][k]) * s)
+			var d := Vector2(0, [0.17, 0.08, 0.07][k]).rotated(deg_to_rad([0.0, 38.0, -42.0][k]))
+			strokes.append([c - d, c + d])
+		B.etch(root, m, strokes, 0.018, rune)
 		add_collider_cyl(p, 0.42, 1.7)
 
 
 # ------------------------------------------------------------------ cave
 
 func build_cave() -> void:
-	var rock := Nature.pbr("rock", 0.32, true, 1.4, 0.45, Vector3(0.50, 0.50, 0.50))
+	var rock := Nature.pbr("rock", 0.30, true, 1.6, 0.6, Vector3(0.40, 0.41, 0.43))
 	var crag := []
 	for v in 4:
-		crag.append(nature.make_rock(20 + v, 96 if not light_build else 40, 0.030))
+		crag.append(nature.make_rock(20 + v, 150 if not light_build else 44, 0.045))
 	var mouth := CAVE_MOUTH
 	rng.seed = 33
 	var boulders := [

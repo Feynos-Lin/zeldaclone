@@ -52,6 +52,14 @@ def skinw(o,W,bn):
 LITE_N=dict(armour=26000,mail=5000,tunic=6000,dress=7000,tabard=5000,trousers=4500,gauntlets=3500,rope=1500,boots=2600,gloves=2600)
 def decimate(m,n):
     o=m.obj('d'); d=o.modifiers.new('d','DECIMATE'); d.ratio=n/max(1,sum(len(f)-2 for f in m.f)); r=ev(o); bpy.data.objects.remove(o); return r
+def noarm(P,m,W,part):
+    """arms hang beside the hips, so cloth and plates of the trunk and legs must not take weight from them"""
+    from scipy.sparse import coo_matrix; from scipy.sparse.csgraph import connected_components
+    J=P.J; bn=P.bn; h=P.H/1.75; top=J['upperarm01.L'][2][1]-.13*h; arm=[i for i,b in enumerate(bn) if any(k in b for k in('upperarm','lowerarm','wrist','finger','metacarpal'))]; low=m.v[:,1]<top
+    E=np.array([(a,b) for f in m.f for a,b in zip(f,list(f[1:])+[f[0]])]); E=E[low[E].all(1)]; n=len(m.v); _,c=connected_components(coo_matrix((np.ones(len(E)),(E[:,0],E[:,1])),(n,n)),False)
+    mx=np.full(c.max()+1,9.); np.minimum.at(mx,c,np.where(low,np.abs(m.v[:,0]),9.)); aw=np.zeros(c.max()+1); np.add.at(aw,c,W[:,arm].sum(1)); aw/=np.bincount(c)
+    k=low&((mx[c]<.10*h) if part in('tunic','mail','tabard','dress','apron') else (aw[c]<.60) if part=='armour' else True)
+    f=(np.clip((top-m.v[:,1])/(.05*h),0,1)*k)[:,None]; W=W.copy(); W[:,arm]*=1-f; o=np.setdiff1d(np.arange(len(bn)),arm); g=low&~k&(part in('tunic','mail','armour')); u=np.flatnonzero(g&(W[:,arm].sum(1)>.02)); W[np.ix_(u,o)]=0; bad=W.sum(1)<.02; W[bad,bn.index('root')]=1; return W/W.sum(1,keepdims=True)
 def near(v,W,q):
     _,j=cKDTree(v).query(q); return W[j]
 def person(n,S=4096,skinmaps=True,lite=False):
@@ -78,6 +86,9 @@ def person(n,S=4096,skinmaps=True,lite=False):
     for part,(v,f,t) in pickle.load(open(f'd_{n}.pkl','rb')).items():
         if n=='child' and t in('tunic','trousers'): t+='_child'
         m=Mesh(v,f); texset(t); fab,tile,_=G[t]; W=P.weights(m.v)
+        if part in('gloves','gauntlets'):   # from the bare hand itself: the nearest point of the suit may be a thigh
+            u=np.unique(P.h['F']['body'][...,0]); u=u[(P.R['hand'][u]>.02)|(P.R['arm'][u]>.6)]; d,j=cKDTree(P.V[u]).query(m.v,k=5); w=1/(d+2e-3)**2; w/=w.sum(1,keepdims=True); W=(P.W[u][j]*w[...,None]).sum(1)
+        else: W=noarm(P,m,W,part)
         if part in('shaft','spearhead'): W=one(hp,len(m.v))
         if part in('scabbard','hilt'): W=one('root',len(m.v))
         if part in('shield','shieldrim'): W=one('spine02' if 'spine02' in bn else 'spine03',len(m.v))

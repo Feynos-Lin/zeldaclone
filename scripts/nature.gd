@@ -200,7 +200,9 @@ func make_rock(v: int, seg := 48, strata := 0.0) -> ArrayMesh:
 				acc += pow(c / pd[j], 14.0)         # soft minimum of the distances to each face
 		var rad := pow(acc, -1.0 / 14.0)
 		var p := d * rad
-		rad += rough.get_noise_3dv(p) * 0.055 - clampf(0.10 + crack.get_noise_3dv(p) * 0.10, 0.0, 0.1) * 0.35
+		rad += rough.get_noise_3dv(p) * (0.055 if strata == 0.0 else 0.10) - clampf(0.10 + crack.get_noise_3dv(p) * 0.10, 0.0, 0.1) * (0.35 if strata == 0.0 else 0.75)
+		if strata > 0.0:   # upright splits down the face
+			rad -= (1.0 - smoothstep(0.0, 0.09, absf(rough.get_noise_3d(p.x * 1.6 + 7.0, p.y * 0.35, p.z * 1.6)))) * 0.035
 		if strata > 0.0:
 			var st := fposmod(p.y * 7.0 + rough.get_noise_3dv(p * 0.6) * 2.0, 1.0)
 			rad += (smoothstep(0.0, 0.7, st) - smoothstep(0.85, 1.0, st)) * strata * (1.0 - absf(d.y))

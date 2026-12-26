@@ -107,7 +107,7 @@ func build() -> void:
 		var l := OmniLight3D.new()
 		l.position = g + Vector3(0, 0.8, 0) - g.normalized() * 0.6
 		l.light_color = Color(1.0, 0.56, 0.24)
-		l.omni_range = 9.5
+		l.omni_range = 13.0
 		l.shadow_enabled = absf(g.z) > 9.0
 		l.light_volumetric_fog_energy = 1.2
 		root.add_child(l)
@@ -127,7 +127,7 @@ func build() -> void:
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0, 7.5, 0)
 	fill.light_color = Color(0.45, 0.55, 0.8)
-	fill.light_energy = 0.9
+	fill.light_energy = 2.6
 	fill.omni_range = 24.0
 	fill.light_specular = 0.2
 	root.add_child(fill)
@@ -139,6 +139,7 @@ func build() -> void:
 		var a := TAU * i / 28.0
 		_box(body, Vector3(4.2, 14, 2), Transform3D(Basis(Vector3.UP, a), Vector3(sin(a), 0, cos(a)) * (R + 1.0) + Vector3(0, 7, 0)))
 	_box(body, Vector3(50, 1, 50), Transform3D(Basis(), Vector3(0, 13, 0)))
+	_box(body, Vector3(9, 6, 0.6), Transform3D(Basis(), C + Vector3(0, 3, R - 0.75)))   # keeps the camera on this side of the mist
 	# mist: at the cave's mouth above, and across the way out below
 	mist_mat = ShaderMaterial.new()
 	mist_mat.shader = load("res://shaders/mist.gdshader")
@@ -192,7 +193,7 @@ func interactable(p: Vector3) -> Dictionary:
 
 
 func go_in() -> void:
-	await main.interiors.transition(C + Vector3(0, 0.05, R - 3.6), Vector3(0, 0, -1), func(): inside = true)
+	await main.interiors.transition(C + Vector3(0, 0.05, R - 7.0), Vector3(0, 0, -1), func(): inside = true)
 	main.music.indoors = true
 	if not main.boss_dead:
 		await get_tree().create_timer(0.8).timeout

@@ -1,29 +1,26 @@
 # Wrenmoor: handoff notes
 
-Original action-adventure in the spirit of N64/GameCube Zelda (no Nintendo names, characters or assets). Native Android and Fedora builds, never browser.
+Original action adventure (no Nintendo or other studios' names, characters or assets). Native Fedora and Android builds, never browser. Godot 4.8, Forward+ on desktop, Mobile renderer on Android. The owner prefers full polygon counts and characters that match his reference images.
 
-**Direction (owner's decision, Dec 26 2026): the whole game moves to the photoreal style in `photoreal/` and replaces the old build.** The old game (repo root, Godot 4.4.1, Compatibility renderer, v0.1.14 on `main`) stays available until the new one does everything it does. Full polygon counts are preferred.
+A push to `main` builds and publishes a release (`.github/workflows/build.yml`).
 
-## photoreal/ (Godot 4.8, Forward+), branch `photoreal`
-- `scene.gd` builds the clearing, forest, cottage and people in code. Keys 1-8 are viewpoints; `PHOTO_OUT=<dir> PHOTO_VIEWS=people,face_hero` saves screenshots.
-- `make_materials.py` generates the surface textures (git-ignored).
-- `people/*.glb`: hero, guard (Old Brannoc), lady (Grandmother Ysel), child (Pip). About 0.75-1.15 million triangles each, 163-bone rig, material names drive `person_mat()`; hair uses `hair.gdshader`.
-- `people_src/`: the tools that make them. `make_people.sh` runs it all. `human.py` body and expression shapes (MakeHuman CC0 targets), `outfit.py`/`dress.py` cloth-simulated clothes and armour, `head.py` skin, eyes, brows, hair, `build.py` textures, weights and export.
+## Code (`scripts/`, everything is built in code from `main.tscn`)
+- `main.gd` day cycle and light (`SKY_KEYS`), where the dead wait (`LAIRS`), waystones (`STONES`), ash, saving (`user://save.cfg`), dialog, quests, boss reward
+- `world.gd` terrain, forest, grass, village, ward-stones, cave; `nature.gd` trees, ferns, rocks; `carpentry.gd` bevelled timber, cottages, barrels; `interiors.gd` rooms; `arena.gd` the boss's hall; `build.gd` shared helpers
+- `person.gd` loads a 163-bone character and poses it (IK for hands and feet); `moves.gd` holds every pose and attack as keyframes with hit and cancel windows
+- `player.gd` the hero's combat; `foe.gd` the dead; `warden.gd` the boss; `npc.gd` villagers; `animal.gd`
+- `graphics.gd` quality levels and resolutions; `controls.gd` keyboard, pads and the remap wizard; `touch_controls.gd`
+
+## Assets and what makes them
+- `assets/people/{full,lite,tex}` from `tools/people/make_people.sh` (MakeHuman CC0 bodies, simulated cloth). `full` is about a million triangles each for the hero, guard, Ysel, Pip and the boss, used on High and Ultra; `lite` is about 100,000, used otherwise and always on Android. The GLBs carry no images; `person.gd` applies the materials.
+- `assets/animals` from `tools/animals/make_animals.py`; `assets/materials` from `tools/materials/make_materials.py`; `assets/sfx` and the boss music from `tools/sfx/make_sfx.py`; the forest theme from `tools/music/`
+
+## Checks
+- `WREN_SMOKE=1 wrenmoor --headless` loads the whole game, prints `smoke ok` and quits. The build runs this.
+- `WREN_QUALITY=0..3` forces a quality level, `WREN_FRESH=1` ignores the save, `WREN_LIGHT=1` uses the phone's lighter world.
 
 ## Next
-1. Measure frame rate on the owner's PC (RX 9070 XT, 5700X3D, Fedora KDE). If low: hair and cloth out of far shadow splits first, then LODs.
-2. Walk, run, jump, sword, shield, talk and spear-stomp animations on the 163-bone rig. Rest pose is arms down, not A-pose. Expressions exist as MakeHuman targets and could become blend shapes.
-3. Remake the other villagers, zombies, animals and items with the same tools.
-4. Move over the village, cave, interiors, quests, combat, menus, music and controller support from the root project.
-5. Android needs the Mobile renderer, baked light, lighter hair and lower texture sizes.
-6. Replace generated cloth, leather and steel maps with photo scans (Poly Haven, ambientCG; both CC0).
-
-## Combat direction (owner's request, Dec 26 2026; after the graphics move)
-Souls-like, inspired by the feel of Bloodborne and Lies of P (mechanics only, nothing copied):
-- Stamina for attacks, dodges, blocking and sprinting; lock-on camera; light, heavy and charged attacks with committed animations.
-- Quick sidestep when locked on, roll otherwise, both with brief invulnerability.
-- Block, perfect guard (well-timed block) that wears down an enemy's posture, stagger, then a finishing blow.
-- Win back recently lost health by striking back quickly.
-- Limited healing, checkpoints that refill it and bring enemies back, dropped currency recoverable after death.
-- Fewer, more dangerous enemies with readable wind-ups; at least one boss in the cave.
-Drive it from animation timing (hit windows, cancel windows), so do the 163-bone rig's animation set with this in mind.
+1. Frame rate on the owner's PC (RX 9070 XT, 5700X3D) and on his phone has not been measured. If it's low: shadow distance and grass first.
+2. Photo-scanned surfaces (Poly Haven, ambientCG; both CC0) in place of the generated ones.
+3. More kinds of enemy, more weapons, a second area past the cave.
+4. A Windows installer.

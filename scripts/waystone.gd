@@ -28,14 +28,15 @@ func _ready() -> void:
 	glow.emission_enabled = true
 	glow.emission = Color(0.45, 0.95, 0.85)
 	# a ring and three strokes cut into the face
-	var t := TorusMesh.new()
-	t.inner_radius = 0.135
-	t.outer_radius = 0.152
-	t.rings = 40
-	t.ring_segments = 6
-	B.mesh(self, t, Vector3(0, 1.12, -0.045), glow, Vector3(90, 0, 0))
+	var strokes := []
+	var ring := []
+	for k in 41:
+		ring.append(Vector2(0, 1.25) + Vector2(0.15, 0).rotated(TAU * k / 40.0))
+	strokes.append(ring)
 	for k in 3:
-		B.mesh(self, B.box_mesh(Vector3(0.016, 0.20, 0.05)), Vector3((k - 1) * 0.06, 1.12, -0.06), glow, Vector3(0, 0, (k - 1) * -16.0))
+		var d := Vector2(0, 0.10).rotated((k - 1) * -0.28)
+		strokes.append([Vector2((k - 1) * 0.07, 1.25) - d, Vector2((k - 1) * 0.07, 1.25) + d])
+	B.etch(self, pillar, strokes, 0.017, glow)
 	# offerings: candles in a shallow bowl
 	var clay := B.paint_mat(Color(0.42, 0.28, 0.20), "skin")
 	B.mesh(self, B.turned([[0.001, 0.0], [0.10, 0.004], [0.17, 0.035], [0.185, 0.06], [0.165, 0.055], [0.09, 0.02], [0.001, 0.018]], 32), Vector3(0.0, 0.19, 0.28), clay)

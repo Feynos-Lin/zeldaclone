@@ -303,3 +303,42 @@ static func merge_children(root: Node) -> void:
 			for mi in list:
 				n.remove_child(mi)
 				mi.free()
+
+
+## Cuts glowing lines into the front (+z) of a stone: each stroke is a list of points in the
+## parent's x/y plane, laid onto the stone's real surface so they follow its bumps.
+static func etch(parent: Node3D, stone: MeshInstance3D, strokes: Array, width: float, material: Material) -> void:
+	var tri := stone.mesh.generate_triangle_mesh()
+	var xf := Transform3D(Basis.from_euler(stone.rotation) * Basis.from_scale(stone.scale), stone.position)
+	var inv := xf.affine_inverse()
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var base := 0
+	for s in strokes:
+		var pts: Array = []
+		for i in s.size() - 1:
+			var n := maxi(1, int((s[i + 1] - s[i]).length() / 0.02))
+			for k in n:
+				pts.append((s[i] as Vector2).lerp(s[i + 1], float(k) / n))
+		pts.append(s[-1])
+		var row := 0
+		for i in pts.size():
+			var d: Vector2 = (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized().orthogonal() * width * 0.5
+			for q in [pts[i] - d, pts[i] + d]:
+				var a := inv * Vector3(q.x, q.y, 4.0)
+				var b := inv * Vector3(q.x, q.y, -4.0)
+				var hit := tri.intersect_segment(a, b)
+				var p := Vector3(q.x, q.y, stone.position.z)
+				if not hit.is_empty():
+					p = xf * (hit["position"] as Vector3)
+				st.set_normal(Vector3(0, 0, 1))
+				st.add_vertex(p + Vector3(0, 0, 0.006))
+			if i > 0:
+				for k in [row - 2, row - 1, row, row, row - 1, row + 1]:
+					st.add_index(base + k)
+			row += 2
+		base += row
+	var mi := mesh(parent, st.commit(), Vector3.ZERO, material)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if material is BaseMaterial3D:
+		(material as BaseMaterial3D).cull_mode = BaseMaterial3D.CULL_DISABLED

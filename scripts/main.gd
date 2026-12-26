@@ -30,16 +30,16 @@ const SAVE := "user://save.cfg"
 
 # [hour, zenith, horizon, sun or moon colour, its strength, sky brightness, fog density]
 const SKY_KEYS := [
-	[0.0, Color(0.010, 0.016, 0.040), Color(0.035, 0.050, 0.085), Color(0.50, 0.62, 1.0), 0.55, 1.0, 0.012],
-	[5.0, Color(0.012, 0.018, 0.045), Color(0.045, 0.055, 0.090), Color(0.50, 0.62, 1.0), 0.50, 1.0, 0.016],
+	[0.0, Color(0.030, 0.050, 0.110), Color(0.085, 0.120, 0.190), Color(0.56, 0.68, 1.0), 1.25, 1.0, 0.012],
+	[5.0, Color(0.030, 0.050, 0.110), Color(0.085, 0.120, 0.190), Color(0.56, 0.68, 1.0), 1.25, 1.0, 0.016],
 	[6.3, Color(0.10, 0.15, 0.30), Color(0.75, 0.42, 0.28), Color(1.0, 0.62, 0.40), 1.6, 1.0, 0.018],
 	[8.0, Color(0.16, 0.31, 0.62), Color(0.72, 0.74, 0.76), Color(1.0, 0.88, 0.74), 4.0, 1.0, 0.010],
 	[12.0, Color(0.13, 0.28, 0.64), Color(0.60, 0.72, 0.86), Color(1.0, 0.95, 0.87), 5.0, 1.0, 0.005],
-	[16.5, Color(0.16, 0.30, 0.62), Color(0.72, 0.72, 0.70), Color(1.0, 0.87, 0.70), 4.6, 1.0, 0.0065],
-	[18.4, Color(0.15, 0.23, 0.46), Color(0.95, 0.62, 0.42), Color(1.0, 0.74, 0.50), 3.6, 1.0, 0.009],
-	[19.3, Color(0.05, 0.07, 0.17), Color(0.38, 0.20, 0.20), Color(0.95, 0.52, 0.40), 0.9, 1.0, 0.013],
-	[20.3, Color(0.010, 0.016, 0.040), Color(0.045, 0.055, 0.095), Color(0.50, 0.62, 1.0), 0.50, 1.0, 0.012],
-	[24.0, Color(0.010, 0.016, 0.040), Color(0.035, 0.050, 0.085), Color(0.50, 0.62, 1.0), 0.55, 1.0, 0.012],
+	[16.5, Color(0.17, 0.31, 0.52), Color(0.72, 0.72, 0.70), Color(1.0, 0.87, 0.70), 4.6, 1.0, 0.0065],
+	[18.4, Color(0.17, 0.25, 0.38), Color(0.95, 0.62, 0.42), Color(1.0, 0.74, 0.50), 3.6, 1.0, 0.009],
+	[19.3, Color(0.055, 0.080, 0.14), Color(0.36, 0.22, 0.18), Color(0.95, 0.52, 0.40), 0.9, 1.0, 0.013],
+	[20.3, Color(0.030, 0.050, 0.110), Color(0.085, 0.120, 0.190), Color(0.56, 0.68, 1.0), 1.25, 1.0, 0.012],
+	[24.0, Color(0.030, 0.050, 0.110), Color(0.085, 0.120, 0.190), Color(0.56, 0.68, 1.0), 1.25, 1.0, 0.012],
 ]
 # Where the dead wait: [position, kind, asleep in the earth, only after dark]
 const LAIRS := [
@@ -229,6 +229,11 @@ func _ready() -> void:
 	graphics.apply()
 	update_sky(0.0)
 	ready_to_play = true
+	if OS.has_environment("WREN_SMOKE"):     # the build checks that the finished game starts
+		await get_tree().create_timer(2.0).timeout
+		print("smoke ok")
+		get_tree().quit()
+		return
 	grab_mouse()
 	for i in 2:
 		await get_tree().process_frame
@@ -903,7 +908,7 @@ func update_sky(delta: float) -> void:
 	var el := 0.10 + sin(s * PI) * 0.80
 	var sun_dir := Vector3(sin(az) * cos(el), sin(el), -cos(az) * cos(el))        # towards the sun
 	var ms := fposmod(h - 18.5, 24.0) / 12.5
-	var moon_dir := Vector3(0.42 - ms * 0.5, 0.40 + sin(clampf(ms, 0.0, 1.0) * PI) * 0.35, 0.80).normalized()
+	var moon_dir := Vector3(0.42 - ms * 0.5, 0.75 + sin(clampf(ms, 0.0, 1.0) * PI) * 0.45, 0.70).normalized()
 	var dir := sun_dir if night < 0.5 else moon_dir
 	sun.basis = Basis.looking_at(-dir, Vector3.UP)
 	sun.light_color = col
@@ -920,9 +925,11 @@ func update_sky(delta: float) -> void:
 	env.volumetric_fog_ambient_inject = 0.15 if not under else 0.0
 	env.fog_light_color = hor.lerp(top, 0.35)
 	env.fog_light_energy = 0.8 if not under else 0.02
-	env.ambient_light_energy = 1.0 if not under else 1.0
+	env.ambient_light_energy = 1.0 + (night * 0.9 if not under else 0.0)
+	env.ambient_light_sky_contribution = 0.62 if not under else 0.0   # the rest is light bounced off bark and leaves
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if not under else Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.09, 0.075, 0.06) if not arena.inside else Color(0.045, 0.055, 0.075)
+	var day_fill := (Color(0.52, 0.50, 0.38) * clampf(power / 4.0, 0.35, 1.0)).lerp(Color(0.30, 0.42, 0.66), night)
+	env.ambient_light_color = day_fill if not under else (Color(0.30, 0.235, 0.17) if not arena.inside else Color(0.30, 0.36, 0.46))
 	env.tonemap_exposure = (1.55 + night * 0.45) if not under else (2.1 if not arena.inside else 1.9)
 	for l in lanterns:
 		var light: OmniLight3D = l[0]

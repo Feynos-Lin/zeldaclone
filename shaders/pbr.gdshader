@@ -22,7 +22,10 @@ void fragment() {
 	// large-scale variation hides tiling
 	float v = texture(orm, wp.xz * 0.043 + wp.y * 0.031).b;
 	a *= tint * mix(0.72, 1.18, v);
-	float up = smoothstep(0.35, 0.9, wn.y + (o.b - 0.5) * 0.9) * moss;
+	float patches = texture(orm, wp.xz * 0.11 + wp.y * 0.07).b * 0.65 + texture(orm, wp.zx * 0.31).b * 0.35;
+	float up = smoothstep(0.42, 0.95, wn.y + (patches - 0.5) * 1.5 + (o.b - 0.5) * 0.25) * moss;
+	// rain has streaked the steep faces
+	float streak = texture(orm, vec2((wp.x + wp.z) * 0.23, wp.y * 0.025)).b; a *= mix(1.0, mix(0.62, 1.12, streak), use_tri ? (1.0 - abs(wn.y)) * 0.8 : 0.0);
 	a = mix(a, vec3(0.045, 0.062, 0.014) * (0.5 + o.b), up);
 	ALBEDO = a; ROUGHNESS = clamp(o.g, 0.3, 1.0); AO = o.r; AO_LIGHT_AFFECT = 0.35; SPECULAR = 0.35;
 }

@@ -8,16 +8,19 @@
 Name:           wrenmoor
 Version:        %{_wren_version}
 Release:        1
-Summary:        Wrenmoor - an N64-style action adventure prototype
+Summary:        Wrenmoor - a souls-like action adventure
 License:        All rights reserved
 URL:            https://github.com/Feynos-Lin/zeldaclone
 BuildArch:      x86_64
 AutoReqProv:    no
 Requires:       libglvnd-glx
+Requires:       vulkan-loader
+Recommends:     mesa-vulkan-drivers
 
 %description
-A small walled town, a field beyond its gate, and a cave the dead keep
-crawling out of. Low-poly, fog-drenched, N64-style action adventure.
+A village in a dark wood, a ring of warding stones, and a cave the dead keep
+crawling out of. A third-person action adventure with weighty, stamina-based
+combat.
 
 %install
 mkdir -p %{buildroot}/opt/wrenmoor %{buildroot}%{_bindir} %{buildroot}%{_datadir}/applications %{buildroot}%{_datadir}/icons/hicolor/scalable/apps

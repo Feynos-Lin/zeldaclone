@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
 Name=Wrenmoor
-Comment=N64-style action adventure prototype
+Comment=A souls-like action adventure in a dark wood
 Exec=wrenmoor
 Icon=wrenmoor
 Terminal=false
