@@ -17,3 +17,13 @@ Original action-adventure in the spirit of N64/GameCube Zelda (no Nintendo names
 4. Move over the village, cave, interiors, quests, combat, menus, music and controller support from the root project.
 5. Android needs the Mobile renderer, baked light, lighter hair and lower texture sizes.
 6. Replace generated cloth, leather and steel maps with photo scans (Poly Haven, ambientCG; both CC0).
+
+## Combat direction (owner's request, Dec 26 2026; after the graphics move)
+Souls-like, inspired by the feel of Bloodborne and Lies of P (mechanics only, nothing copied):
+- Stamina for attacks, dodges, blocking and sprinting; lock-on camera; light, heavy and charged attacks with committed animations.
+- Quick sidestep when locked on, roll otherwise, both with brief invulnerability.
+- Block, perfect guard (well-timed block) that wears down an enemy's posture, stagger, then a finishing blow.
+- Win back recently lost health by striking back quickly.
+- Limited healing, checkpoints that refill it and bring enemies back, dropped currency recoverable after death.
+- Fewer, more dangerous enemies with readable wind-ups; at least one boss in the cave.
+Drive it from animation timing (hit windows, cancel windows), so do the 163-bone rig's animation set with this in mind.
