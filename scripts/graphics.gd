@@ -1,17 +1,19 @@
 extends Node
 ## Display and graphics settings, applied live and remembered per device.
 ##
-## Resolution: on desktop, standard resolutions up to 1440p in 16:9, 16:10, 4:3,
-## 5:4 and 21:9, windowed or fullscreen. In fullscreen a ratio that doesn't match
-## the monitor is shown with black bars instead of stretched, and the 3D is
-## rendered at the chosen size (above-screen sizes are supersampled). On Android
-## the screen is fixed, so the setting picks the 3D render height instead.
+## Resolution: on desktop, standard resolutions up to 1440p in 16:9, 16:10, 4:3, 5:4 and
+## 21:9, windowed or fullscreen; an aspect that doesn't match the monitor gets black bars.
+## On Android the screen is fixed, so the setting picks the 3D render height.
 ##
-## Quality: Low (no shadows or bloom), Medium (sun shadows, bloom),
-## High (2x MSAA, longer shadows, denser grass).
+## Quality: Low (sun shadows, light models), Medium (ambient occlusion, soft fog shafts),
+## High (full-detail people, bounced light, reflections), Ultra (sharper bounced light and
+## shadows, denser grass, further trees).
+## Upscaling: renders fewer pixels and reconstructs the rest (FSR 2).
 
 const SAVE_PATH := "user://settings.cfg"
-const QUALITY_NAMES := ["Low", "Medium", "High"]
+const QUALITY_NAMES := ["Low", "Medium", "High", "Ultra"]
+const UPSCALE_NAMES := ["Off", "Quality", "Balanced", "Performance"]
+const UPSCALE := [1.0, 0.67, 0.59, 0.5]
 const BASE_H := 240   # UI layout height; the HUD is drawn in this space and scaled up crisply
 
 const DESKTOP_RES := [
@@ -26,21 +28,30 @@ const MOBILE_RES := [[0, 0, "Native"], [0, 480, "480p"], [0, 720, "720p"], [0, 1
 
 var main
 var quality := 2
+var upscale := 0
 var res_index := 0
 var fullscreen := false
 var mobile := false
+var advanced := true      # Forward+; false on phones and old graphics drivers
+var show_fps := false
 
 
 func _ready() -> void:
-	mobile = OS.has_feature("android") or OS.has_feature("mobile")
-	quality = 1 if mobile else 2
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	mobile = OS.has_feature("android") or OS.has_feature("mobile") or OS.has_environment("WREN_LIGHT")
+	advanced = RenderingServer.get_current_rendering_method() == "forward_plus"
+	quality = 0 if mobile else (2 if advanced else 1)
 	res_index = 2 if mobile else 0
 	fullscreen = mobile
 	var cfg := ConfigFile.new()
-	if cfg.load(SAVE_PATH) == OK:
-		quality = clampi(int(cfg.get_value("graphics", "quality", quality)), 0, 2)
+	if cfg.load(SAVE_PATH) == OK and int(cfg.get_value("graphics", "version", 1)) >= 2:
+		quality = clampi(int(cfg.get_value("graphics", "quality", quality)), 0, 3)
+		upscale = clampi(int(cfg.get_value("graphics", "upscale", 0)), 0, 3)
 		res_index = clampi(int(cfg.get_value("graphics", "resolution", res_index)), 0, res_list().size() - 1)
 		fullscreen = bool(cfg.get_value("graphics", "fullscreen", fullscreen))
+		show_fps = bool(cfg.get_value("graphics", "fps", false))
+	if OS.has_environment("WREN_QUALITY"):
+		quality = int(OS.get_environment("WREN_QUALITY"))
 	get_viewport().size_changed.connect(_on_size_changed)
 
 
@@ -50,6 +61,10 @@ func res_list() -> Array:
 
 func quality_name() -> String:
 	return QUALITY_NAMES[quality]
+
+
+func upscale_name() -> String:
+	return UPSCALE_NAMES[upscale]
 
 
 func resolution_name() -> String:
@@ -66,14 +81,24 @@ func display_name() -> String:
 func save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.load(SAVE_PATH)
+	cfg.set_value("graphics", "version", 2)
 	cfg.set_value("graphics", "quality", quality)
+	cfg.set_value("graphics", "upscale", upscale)
 	cfg.set_value("graphics", "resolution", res_index)
 	cfg.set_value("graphics", "fullscreen", fullscreen)
+	cfg.set_value("graphics", "fps", show_fps)
 	cfg.save(SAVE_PATH)
 
 
 func cycle_quality(dir: int = 1) -> void:
-	quality = posmod(quality + dir, QUALITY_NAMES.size())
+	var top := 2 if mobile else 4
+	quality = posmod(quality + dir, top)
+	save()
+	apply()
+
+
+func cycle_upscale(dir: int = 1) -> void:
+	upscale = posmod(upscale + dir, 4)
 	save()
 	apply()
 
@@ -82,6 +107,11 @@ func cycle_resolution(dir: int = 1) -> void:
 	res_index = posmod(res_index + dir, res_list().size())
 	save()
 	apply_display()
+
+
+func toggle_fps() -> void:
+	show_fps = not show_fps
+	save()
 
 
 func toggle_fullscreen() -> void:
@@ -97,7 +127,7 @@ func apply_display() -> void:
 	var win := get_window()
 	var r: Array = res_list()[res_index]
 	var want := Vector2i(int(r[0]), int(r[1]))
-	if not mobile:
+	if not mobile and DisplayServer.get_name() != "headless" and not OS.has_environment("WREN_SHOT"):
 		var screen := DisplayServer.screen_get_size()
 		if fullscreen:
 			if DisplayServer.window_get_mode() != DisplayServer.WINDOW_MODE_FULLSCREEN:
@@ -112,16 +142,13 @@ func apply_display() -> void:
 					var k := minf(float(usable.x) / size.x, float(usable.y) / size.y)
 					size = Vector2i(int(size.x * k), int(size.y * k))
 				DisplayServer.window_set_size(size)
-				var pos := DisplayServer.screen_get_position() + (screen - size) / 2
-				DisplayServer.window_set_position(pos)
-		# A fixed aspect in fullscreen gets black bars instead of being stretched.
-		if fullscreen and want.x > 0:
-			var aspect := float(want.x) / float(want.y)
-			win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
-			win.content_scale_size = Vector2i(int(round(BASE_H * aspect)), BASE_H)
-		else:
-			win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
-			win.content_scale_size = Vector2i(426, BASE_H)
+				DisplayServer.window_set_position(DisplayServer.screen_get_position() + (screen - size) / 2)
+	if not mobile and fullscreen and want.x > 0:
+		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_KEEP
+		win.content_scale_size = Vector2i(int(round(BASE_H * float(want.x) / float(want.y))), BASE_H)
+	else:
+		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
+		win.content_scale_size = Vector2i(426, BASE_H)
 	apply()
 
 
@@ -132,7 +159,6 @@ func _on_size_changed() -> void:
 ## Effects and the 3D render scale (safe to call any time).
 func apply() -> void:
 	var vp := get_viewport()
-	# How many pixels tall the game picture actually is on screen right now.
 	var win_size := Vector2(DisplayServer.window_get_size())
 	var shown_h := win_size.y
 	var win := get_window()
@@ -141,23 +167,49 @@ func apply() -> void:
 		shown_h = minf(win_size.y, win_size.x / aspect)
 	var r: Array = res_list()[res_index]
 	var target_h: float = float(r[1]) if r[1] > 0 else shown_h
-	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
-	vp.scaling_3d_scale = clampf(target_h / maxf(shown_h, 1.0), 0.25, 2.0 if not mobile else 1.0)
-	vp.msaa_3d = Viewport.MSAA_2X if quality == 2 else Viewport.MSAA_DISABLED
-	if main == null or main.sun == null:
+	var scale := clampf(target_h / maxf(shown_h, 1.0), 0.25, 2.0 if not mobile else 1.0)
+	var up := upscale > 0 and advanced
+	vp.scaling_3d_mode = Viewport.SCALING_3D_MODE_FSR2 if up else Viewport.SCALING_3D_MODE_BILINEAR
+	vp.scaling_3d_scale = minf(scale * float(UPSCALE[upscale] if up else 1.0), 1.0 if up else 2.0)
+	vp.use_taa = advanced and not up and quality >= 1
+	vp.msaa_3d = Viewport.MSAA_2X if not advanced and quality >= 1 else Viewport.MSAA_DISABLED
+	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA if not advanced and quality == 0 else Viewport.SCREEN_SPACE_AA_DISABLED
+	vp.mesh_lod_threshold = [5.0, 2.0, 1.0, 0.6][quality] if not mobile else [9.0, 5.0, 3.0, 2.0][quality]
+	if main == null or main.env == null:
 		return
-	main.sun.shadow_enabled = quality >= 1
-	main.sun.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS if quality == 2 else DirectionalLight3D.SHADOW_ORTHOGONAL
-	main.sun.directional_shadow_max_distance = 36.0 if quality == 2 else 22.0
-	main.env.glow_enabled = quality >= 1
-	var detail_range: float = [16.0, 28.0, 40.0][quality]
-	var tree_range: float = [44.0, 64.0, 72.0][quality]
-	main.env.fog_depth_end = [44.0, 66.0, 74.0][quality]
-	main.env.fog_depth_begin = [10.0, 16.0, 18.0][quality]
-	if main.world_builder != null:
-		for n in main.world_builder.detail_nodes:
-			if is_instance_valid(n):
-				n.visibility_range_end = detail_range
-		for n in main.world_builder.tree_nodes:
-			if is_instance_valid(n):
-				n.visibility_range_end = tree_range
+	var e: Environment = main.env
+	var s: DirectionalLight3D = main.sun
+	e.sdfgi_enabled = advanced and quality >= 2
+	e.sdfgi_cascades = 6 if quality == 3 else 4
+	e.ssao_enabled = advanced and quality >= 1
+	e.ssil_enabled = advanced and quality >= 2
+	e.ssr_enabled = advanced and quality >= 2
+	e.volumetric_fog_enabled = advanced and quality >= 1
+	e.fog_enabled = not e.volumetric_fog_enabled
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_depth_begin = 12.0
+	e.fog_depth_end = 95.0
+	e.fog_depth_curve = 1.4
+	e.fog_density = 0.85
+	e.fog_sky_affect = 0.0
+	e.glow_enabled = quality >= 1 or not mobile
+	s.directional_shadow_mode = [DirectionalLight3D.SHADOW_ORTHOGONAL, DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS, DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS][quality]
+	s.directional_shadow_max_distance = [18.0, 34.0, 55.0, 80.0][quality]
+	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 8192, 8192][quality] if not mobile else [1024, 2048, 2048, 4096][quality], quality < 3)
+	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][quality])
+	if advanced:
+		RenderingServer.gi_set_use_half_resolution(quality < 3)
+		RenderingServer.sub_surface_scattering_set_quality([RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH][quality])
+	var w = main.world_builder
+	if w != null:
+		var grass: float = [0.35, 0.6, 0.85, 1.0][quality]
+		var reach: float = [14.0, 20.0, 26.0, 34.0][quality]
+		for n in w.detail_nodes:
+			n[0].multimesh.visible_instance_count = int(ceilf(n[1] * grass))
+			n[0].visibility_range_end = reach
+		var near: float = [14.0, 24.0, 34.0, 48.0][quality]
+		for n in w.near_nodes:
+			n[0].visibility_range_end = near
+		for n in w.far_nodes:
+			n[0].visibility_range_begin = near
+			n[0].visibility_range_end = [80.0, 120.0, 160.0, 220.0][quality]

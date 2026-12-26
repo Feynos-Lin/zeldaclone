@@ -26,7 +26,7 @@ func _ready() -> void:
 	fuse_tip = Vector3(ft[0], ft[1], ft[2])
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
-	mat = (mesh.surface_get_material(0) as ShaderMaterial).duplicate()
+	mat = B.item_mat(mesh)
 	mi.material_override = mat
 	add_child(mi)
 	spark = B.mesh(self, B.sphere(0.035, 6, 3), fuse_tip, B.glow(Color(1.0, 0.75, 0.3)))
@@ -64,8 +64,9 @@ func _physics_process(delta: float) -> void:
 				vel.y = 0.0
 				on_ground = true
 		to = hit.position + n * radius
-	if to.y < radius:
-		to.y = radius
+	var gy: float = main.ground_y(to)
+	if to.y < gy + radius:
+		to.y = gy + radius
 		if vel.y < 0.0:
 			vel.y = -vel.y * 0.35 if vel.y < -1.5 else 0.0
 		vel.x *= 0.92
@@ -86,13 +87,15 @@ func explode() -> void:
 		if not z.is_alive():
 			continue
 		var to: Vector3 = z.global_position - p
+		if absf(to.y) > 4.0:
+			continue
 		to.y = 0
 		if to.length() < BLAST_R:
-			z.take_hit(3, to.normalized() if to.length() > 0.05 else Vector3.FORWARD)
+			z.take_hit(lerpf(75.0, 38.0, to.length() / BLAST_R), to.normalized() if to.length() > 0.05 else Vector3.FORWARD, 55.0)
 	if dist_pl < BLAST_R * 0.75 and pl.is_alive():
 		var d: Vector3 = pl.global_position - p
 		d.y = 0
-		pl.take_damage(2, d if d.length() > 0.05 else Vector3.BACK)
+		pl.take_damage(38.0, d if d.length() > 0.05 else Vector3.BACK, 40.0)
 	if held and pl.held_bomb == self:
 		pl.held_bomb = null
 	_fireball(p)
@@ -100,43 +103,22 @@ func explode() -> void:
 
 
 func _fireball(p: Vector3) -> void:
-	var parent := get_parent()
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = Color(1.0, 0.7, 0.3, 0.9)
-	m.disable_fog = true
-	var ball := MeshInstance3D.new()
-	ball.mesh = B.sphere(0.5, 14, 8)
-	ball.material_override = m
-	ball.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(ball)
-	ball.global_position = p + Vector3(0, 0.3, 0)
-	ball.scale = Vector3.ONE * 0.4
-	var smoke_m := m.duplicate()
-	smoke_m.albedo_color = Color(0.25, 0.23, 0.22, 0.6)
-	var smoke := MeshInstance3D.new()
-	smoke.mesh = B.sphere(0.5, 12, 6)
-	smoke.material_override = smoke_m
-	smoke.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	parent.add_child(smoke)
-	smoke.global_position = p + Vector3(0, 0.5, 0)
-	smoke.scale = Vector3.ONE * 0.6
+	main.dust(p, 2.2)
+	main.spark(p + Vector3(0, 0.3, 0), true)
+	var f: Node3D = main.fx.fire(2.6)
+	main.fx.add_child(f)
+	f.global_position = p + Vector3(0, 0.2, 0)
 	var light := OmniLight3D.new()
-	light.light_color = Color(1.0, 0.7, 0.35)
-	light.light_energy = 6.0
-	light.omni_range = 9.0
-	parent.add_child(light)
-	light.global_position = p + Vector3(0, 0.8, 0)
-	var tw := ball.create_tween()
-	tw.set_parallel(true)
-	tw.tween_property(ball, "scale", Vector3.ONE * BLAST_R * 1.6, 0.25).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_CUBIC)
-	tw.tween_property(m, "albedo_color:a", 0.0, 0.35)
-	tw.tween_property(light, "light_energy", 0.0, 0.4)
-	tw.tween_property(smoke, "scale", Vector3.ONE * BLAST_R * 1.3, 1.2).set_ease(Tween.EASE_OUT)
-	tw.tween_property(smoke, "position:y", smoke.position.y + 1.5, 1.2)
-	tw.tween_property(smoke_m, "albedo_color:a", 0.0, 1.2)
-	tw.chain().tween_callback(func():
-		ball.queue_free()
-		smoke.queue_free()
-		light.queue_free())
+	light.light_color = Color(1.0, 0.62, 0.28)
+	light.light_energy = 22.0
+	light.omni_range = 13.0
+	f.add_child(light)
+	light.position.y = 0.8
+	var tw := f.create_tween()
+	tw.tween_property(light, "light_energy", 0.0, 0.45)
+	tw.tween_callback(func():
+		for c in f.get_children():
+			if c is CPUParticles3D:
+				c.emitting = false)
+	tw.tween_interval(1.8)
+	tw.tween_callback(f.queue_free)

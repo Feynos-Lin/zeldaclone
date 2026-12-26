@@ -2,6 +2,7 @@ extends Node
 ## Background music: the eerie forest theme on a loop, on its own bus so it can
 ## be muffled indoors. Volume is a setting (Off / Low / Medium / High).
 
+const BOSS_TRACK := "res://assets/music/warden.ogg"
 const TRACK := "res://assets/music/forest.ogg"
 const SAVE_PATH := "user://settings.cfg"
 const LEVELS := [-80.0, -18.0, -11.0, -6.0]
@@ -13,6 +14,10 @@ var indoors := false
 var bus := -1
 var lowpass: AudioEffectLowPassFilter
 var cutoff := 20000.0
+
+
+var duck := 0.0
+var now := TRACK
 
 
 func _ready() -> void:
@@ -41,15 +46,33 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	var want := 900.0 if indoors else 20000.0
+	var want := 900.0 if indoors and now == TRACK else 20000.0
 	cutoff = lerpf(cutoff, want, minf(1.0, delta * 3.0))
 	lowpass.cutoff_hz = cutoff
-	var vol: float = LEVELS[level] - (3.0 if indoors else 0.0)
+	var vol: float = LEVELS[level] - (3.0 if indoors and now == TRACK else 0.0) + duck
 	player.volume_db = lerpf(player.volume_db, vol, minf(1.0, delta * 3.0)) if level > 0 else -80.0
 	if level > 0 and not player.playing and player.stream != null:
 		player.play()
 	elif level == 0 and player.playing:
 		player.stop()
+
+
+## Swaps the forest for the fight, and back.
+func boss(on: bool) -> void:
+	var want: String = BOSS_TRACK if on else TRACK
+	if not ResourceLoader.exists(want) or now == want:
+		return
+	now = want
+	var tw := create_tween()
+	tw.tween_property(self, "duck", -40.0, 0.5 if on else 3.0)
+	tw.tween_callback(func():
+		var st: AudioStream = load(want)
+		if st is AudioStreamOggVorbis:
+			(st as AudioStreamOggVorbis).loop = true
+		player.stream = st
+		duck = 0.0
+		if level > 0:
+			player.play())
 
 
 func cycle(dir: int) -> void:

@@ -1,5 +1,0 @@
-materials/*.jpg
-materials/*.png
-!*.import
-build/
-.godot/

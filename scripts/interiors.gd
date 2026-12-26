@@ -53,7 +53,7 @@ func build_room(root: Node3D, idx: int, door: Dictionary) -> void:
 	var plaster := B.paint_mat((door.plaster as Color).darkened(0.08), "skin", 300 + idx)
 	var beam := B.paint_mat(Color(0.33, 0.22, 0.14), "leather", 301)
 	var floor_mat := B.paint_mat(Color(0.5, 0.36, 0.24), "leather", 302 + idx)
-	var stone := B.paint_mat(Color(0.5, 0.48, 0.45), "stone", 303)
+	var stone := B.paint_mat(Color(0.5, 0.48, 0.45), "masonry", 303)
 	var wood := B.paint_mat(Color(0.52, 0.36, 0.22), "leather", 304)
 	var hw := W * 0.5
 	var hd := D * 0.5
@@ -96,17 +96,15 @@ func build_room(root: Node3D, idx: int, door: Dictionary) -> void:
 	B.mesh(root, B.box_mesh(Vector3(2.8, 0.15, 1.2)), Vector3(fx, 2.45, -hd + 0.55), beam)
 	for lk in 2:
 		B.mesh(root, B.cyl(0.08, 0.08, 0.8, 6), Vector3(fx, 0.18 + lk * 0.1, -hd + 1.15), wood, Vector3(0, 30 - lk * 60, 90))
-	var flame := B.mesh(root, B.prism(Vector3(0.6, 0.6, 0.3)), Vector3(fx, 0.5, -hd + 1.15), B.glow(Color(1.0, 0.55, 0.15)))
-	flame.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	flame.set_meta("keep", true)
+	var flame: Node3D = main.add_fire(root, Vector3(fx, 0.34, -hd + 1.12), 0.75)
 	var light := OmniLight3D.new()
 	light.position = Vector3(fx, 1.0, -hd + 1.8)
 	light.light_color = Color(1.0, 0.62, 0.32)
 	light.omni_range = 11.0
-	light.light_energy = 2.4
+	light.light_energy = 3.2
 	light.shadow_enabled = true
 	root.add_child(light)
-	fires.append([light, 2.4, flame])
+	fires.append([light, 3.2, flame])
 	var fill := OmniLight3D.new()
 	fill.position = Vector3(0, H - 0.6, 0.5)
 	fill.light_color = Color(0.95, 0.85, 0.7)
@@ -131,7 +129,7 @@ func build_room(root: Node3D, idx: int, door: Dictionary) -> void:
 		B.mesh(root, B.cyl(0.05, 0.05, 0.45, 5), table + Vector3(sx, 0.22, 0), wood)
 	B.mesh(root, B.cyl(0.18, 0.12, 0.1, 8), table + Vector3(0.3, 0.88, 0.1), B.paint_mat(Color(0.75, 0.68, 0.55), "skin"))
 	B.mesh(root, B.cyl(0.04, 0.04, 0.16, 6), table + Vector3(-0.4, 0.91, -0.15), B.mat(Color(0.92, 0.9, 0.82)))
-	var candle := B.mesh(root, B.sphere(0.03, 5, 3), table + Vector3(-0.4, 1.02, -0.15), B.glow(Color(1.0, 0.8, 0.4)))
+	var candle := B.mesh(root, B.sphere(0.03, 5, 3), table + Vector3(-0.4, 1.02, -0.15), B.glow(Color(4.0, 2.4, 0.9)))
 	candle.set_meta("keep", true)
 	var rug_cols := [Color(0.55, 0.25, 0.2), Color(0.3, 0.38, 0.5), Color(0.5, 0.42, 0.25)]
 	B.mesh(root, B.box_mesh(Vector3(3.2, 0.02, 2.2)), table + Vector3(0, 0.012, 0), B.paint_mat(rug_cols[idx % 3], "cloth", 310 + idx))
@@ -179,14 +177,11 @@ func build_sickroom(root: Node3D, bed: Vector3, mirror: float) -> void:
 	var npc = NpcScript.new()
 	npc.main = main
 	npc.npc_name = "Wenna"
-	npc.colors = {
-		"sick": true, "skin": Color(0.86, 0.74, 0.66), "shirt": Color(0.78, 0.74, 0.66), "pants": Color(0.6, 0.55, 0.5),
-		"hair": Color(0.45, 0.25, 0.14), "hair_style": "long", "face": "worried", "eye_color": Color(0.25, 0.3, 0.2),
-		"head_scale": 1.4, "leg": 0.82, "limb": 1.1, "hand_scale": 1.1,
-	}
+	npc.who = "wenna"
+	npc.in_bed = true
 	npc.lines = []
 	npc.base_yaw = PI
-	npc.position = root.position + bed + Vector3(0, 0, 0.1)
+	npc.position = root.position + bed + Vector3(0, 0.0, 0.15)
 	main.world.add_child(npc)
 
 
@@ -196,18 +191,21 @@ func _physics_process(delta: float) -> void:
 	cooldown = maxf(cooldown - delta, 0.0)
 	for f in fires:
 		var l: OmniLight3D = f[0]
-		l.light_energy = f[1] * randf_range(0.85, 1.1)
-		(f[2] as Node3D).scale = Vector3(randf_range(0.85, 1.1), randf_range(0.8, 1.2), 1.0)
+		l.light_energy = f[1] * randf_range(0.88, 1.08) if inside >= 0 else 0.0
+		l.visible = inside >= 0
+		(f[2] as Node3D).visible = inside >= 0
 	var p = main.player
 	if cooldown > 0.0 or main.transition_active or p.state != "move" or not p.is_alive():
 		return
 	var v := Vector3(p.velocity.x, 0, p.velocity.z)
+	if p.global_position.y < -30.0 and inside < 0:
+		return
 	if inside < 0:
 		for i in main.doors.size():
 			var dd: Dictionary = main.doors[i]
 			var to: Vector3 = dd.pos - p.global_position
 			to.y = 0
-			if to.length() < 0.9 and v.dot(-(dd.out as Vector3)) > 1.5:
+			if to.length() < 0.9 and v.dot(-(dd.out as Vector3)) > 1.2:
 				go_inside(i)
 				return
 	else:
@@ -219,31 +217,31 @@ func _physics_process(delta: float) -> void:
 
 func go_inside(i: int) -> void:
 	var o: Vector3 = rooms[i].origin
-	await transition(o + Vector3(0, 0.05, D * 0.5 - 1.3), Vector3(0, 0, -1))
-	inside = i
+	await transition(o + Vector3(0, 0.05, D * 0.5 - 1.3), Vector3(0, 0, -1), func(): inside = i)
 	main.music.indoors = true
 
 
 func go_outside() -> void:
 	var dd: Dictionary = main.doors[rooms[inside].door]
-	inside = -1
 	main.music.indoors = false
-	await transition(dd.pos + (dd.out as Vector3) * 1.0 + Vector3(0, 0.05, 0), dd.out)
+	await transition(dd.pos + (dd.out as Vector3) * 1.0 + Vector3(0, 0.05, 0), dd.out, func(): inside = -1)
 
 
-func transition(pos: Vector3, face: Vector3) -> void:
+func transition(pos: Vector3, face: Vector3, between := Callable()) -> void:
 	main.transition_active = true
 	main.sfx.play("door")
 	var tw := create_tween()
 	tw.tween_property(fade, "color:a", 1.0, 0.22)
 	await tw.finished
+	if between.is_valid():
+		between.call()
 	var p = main.player
 	p.global_position = pos
 	p.velocity = Vector3.ZERO
 	p.facing = face.normalized()
 	p.target = null
 	main.cam_rig.yaw = B.yaw_of(face)
-	main.cam_rig.pitch = -0.32
+	main.cam_rig.pitch = -0.16
 	main.cam_rig.snap()
 	await get_tree().physics_frame
 	await get_tree().physics_frame

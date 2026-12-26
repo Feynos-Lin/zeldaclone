@@ -1,10 +1,10 @@
 extends Control
 ## On-screen controls for phones: floating stick on the left half,
-## A (roll / talk), B (sword, hold to charge), Z (lock-on), J (jump) and
-## R (hold to raise the shield) on the right,
+## attack, heavy (hold to charge), dodge (hold to sprint), shield, medicine, lock-on,
+## item and A (talk / jump) on the right,
 ## and drag anywhere else on the right half to turn the camera.
 
-var cam_drag := 0.0
+var cam_drag := Vector2.ZERO
 var joy_index := -1
 var joy_center := Vector2.ZERO
 var joy_knob := Vector2.ZERO
@@ -13,13 +13,15 @@ var button_touch := {}   # touch index -> action name
 const JOY_RADIUS := 32.0
 
 var buttons := {
-	"attack": {"label": "B", "color": Color(0.25, 0.7, 0.35), "r": 22.0},
-	"action": {"label": "A", "color": Color(0.25, 0.45, 0.9), "r": 17.0},
-	"target": {"label": "Z", "color": Color(0.85, 0.75, 0.3), "r": 14.0},
-	"jump": {"label": "J", "color": Color(0.55, 0.4, 0.8), "r": 14.0},
-	"shield": {"label": "R", "color": Color(0.6, 0.6, 0.65), "r": 15.0},
-	"item": {"label": "I", "color": Color(0.8, 0.45, 0.25), "r": 15.0},
-	"item_next": {"label": "+", "color": Color(0.5, 0.5, 0.5), "r": 9.0},
+	"attack": {"label": "ATK", "r": 23.0},
+	"heavy": {"label": "HVY", "r": 16.0},
+	"dodge": {"label": "DGE", "r": 18.0},
+	"shield": {"label": "SHD", "r": 17.0},
+	"action": {"label": "A", "r": 14.0},
+	"heal": {"label": "+", "r": 13.0},
+	"target": {"label": "LCK", "r": 13.0},
+	"item": {"label": "ITM", "r": 13.0},
+	"item_next": {"label": ">", "r": 9.0},
 }
 
 
@@ -41,20 +43,15 @@ func button_center(action: String) -> Vector2:
 	var w := size.x
 	var h := size.y
 	match action:
-		"attack":
-			return Vector2(w - 46, h - 58)
-		"action":
-			return Vector2(w - 92, h - 32)
-		"target":
-			return Vector2(w - 98, h - 82)
-		"jump":
-			return Vector2(w - 138, h - 44)
-		"shield":
-			return Vector2(w - 40, h - 108)
-		"item":
-			return Vector2(w - 82, h - 124)
-		"item_next":
-			return Vector2(w - 108, h - 140)
+		"attack": return Vector2(w - 46, h - 58)
+		"heavy": return Vector2(w - 34, h - 104)
+		"dodge": return Vector2(w - 92, h - 30)
+		"shield": return Vector2(w - 92, h - 82)
+		"action": return Vector2(w - 134, h - 44)
+		"heal": return Vector2(w - 72, h - 122)
+		"target": return Vector2(w - 130, h - 92)
+		"item": return Vector2(w - 34, h - 144)
+		"item_next": return Vector2(w - 62, h - 152)
 	return Vector2.ZERO
 
 
@@ -73,6 +70,8 @@ func _input(event: InputEvent) -> void:
 			if b != "":
 				button_touch[event.index] = b
 				Input.action_press(b)
+				if b == "action":
+					Input.action_press("jump")
 			elif p.x < size.x * 0.45 and joy_index == -1:
 				joy_index = event.index
 				joy_center = p
@@ -82,6 +81,8 @@ func _input(event: InputEvent) -> void:
 		else:
 			if button_touch.has(event.index):
 				Input.action_release(button_touch[event.index])
+				if button_touch[event.index] == "action":
+					Input.action_release("jump")
 				button_touch.erase(event.index)
 			if event.index == joy_index:
 				joy_index = -1
@@ -99,7 +100,7 @@ func _input(event: InputEvent) -> void:
 			set_joy(off)
 			queue_redraw()
 		elif event.index == cam_index:
-			cam_drag += event.relative.x
+			cam_drag += event.relative
 
 
 func set_joy(off: Vector2) -> void:
@@ -128,10 +129,9 @@ func _draw() -> void:
 		var c := button_center(a)
 		var info: Dictionary = buttons[a]
 		var pressed := button_touch.values().has(a)
-		var col: Color = info.color
-		col.a = 0.85 if pressed else 0.55
+		var col := Color(0.75, 0.70, 0.55, 0.55 if pressed else 0.22)
 		draw_circle(c, info.r + 1.5, Color(0, 0, 0, 0.4))
 		draw_circle(c, info.r, col)
-		var fs := 14 if a == "attack" else 11
+		var fs := 11 if a == "attack" else (8 if info.label.length() > 1 else 12)
 		var ts := font.get_string_size(info.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
 		draw_string(font, c + Vector2(-ts.x * 0.5, fs * 0.36), info.label, HORIZONTAL_ALIGNMENT_LEFT, -1, fs, Color(1, 1, 1, 0.95))

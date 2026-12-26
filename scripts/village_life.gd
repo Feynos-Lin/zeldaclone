@@ -11,6 +11,7 @@ extends Node3D
 
 const B = preload("res://scripts/build.gd")
 const AnimalScript = preload("res://scripts/animal.gd")
+const Carpentry = preload("res://scripts/carpentry.gd")
 const TargetScript = preload("res://scripts/target.gd")
 
 const PEN := Vector3(-19.5, 0, -1.0)
@@ -60,45 +61,66 @@ func spawn_animal(kind: String, p: Vector3, home: Vector3, r: float, loose: bool
 
 
 func build_pen() -> void:
-	var wood := B.paint_mat(Color(0.55, 0.4, 0.25), "leather", 63)
-	var straw := B.paint_mat(Color(0.82, 0.7, 0.42), "hair", 64)
 	var root := Node3D.new()
 	root.position = PEN
 	main.world.add_child(root)
-	B.mesh(root, B.box_mesh(Vector3(PEN_SIZE.x, 0.03, PEN_SIZE.y)), Vector3(0, 0.015, 0), straw)
+	var c := Carpentry.new(root)
+	c.rng.seed = 63
 	var hx := PEN_SIZE.x * 0.5
 	var hz := PEN_SIZE.y * 0.5
-	for side in [[Vector3(0, 0, -hz), PEN_SIZE.x, 0.0], [Vector3(0, 0, hz), PEN_SIZE.x, 0.0], [Vector3(-hx, 0, 0), PEN_SIZE.y, PI * 0.5], [Vector3(hx, 0, 0), PEN_SIZE.y, PI * 0.5]]:
-		var seg := Node3D.new()
-		seg.position = side[0]
-		seg.rotation.y = side[2]
-		root.add_child(seg)
-		var n := int(side[1] / 0.8)
-		for i in n + 1:
-			B.mesh(seg, B.box_mesh(Vector3(0.09, 0.75, 0.09)), Vector3(-side[1] * 0.5 + i * side[1] / n, 0.37, 0), wood)
-		for ry in [0.25, 0.55]:
-			B.mesh(seg, B.box_mesh(Vector3(side[1], 0.07, 0.05)), Vector3(0, ry, 0), wood)
-		var body := StaticBody3D.new()
-		var cs := CollisionShape3D.new()
-		var sh := BoxShape3D.new()
-		sh.size = Vector3(side[1], 0.8, 0.15)
-		cs.shape = sh
-		cs.position.y = 0.4
-		body.add_child(cs)
-		seg.add_child(body)
-	# little hen house in the corner
-	var coop := Vector3(-hx + 0.8, 0, -hz + 0.7)
-	B.mesh(root, B.box_mesh(Vector3(1.2, 0.8, 1.0)), coop + Vector3(0, 0.6, 0), wood)
-	var roof := B.mesh(root, B.prism(Vector3(1.0, 0.5, 1.4)), coop + Vector3(0, 1.25, 0), straw)
-	roof.rotation.y = PI * 0.5
-	for k in 4:
-		B.mesh(root, B.box_mesh(Vector3(0.06, 0.2, 0.06)), coop + Vector3(-0.45 + (k % 2) * 0.9, 0.1, -0.35 + (k / 2) * 0.7), wood)
-	B.merge_children(root)
+	c.fence([Vector3(-hx, 0, -hz), Vector3(hx, 0, -hz), Vector3(hx, 0, hz), Vector3(-hx, 0, hz), Vector3(-hx, 0, -hz)], 1.0, 0.9)
+	var body := StaticBody3D.new()
+	root.add_child(body)
+	for e in [[Vector3(0, 0.4, -hz), Vector3(PEN_SIZE.x, 0.9, 0.15)], [Vector3(0, 0.4, hz), Vector3(PEN_SIZE.x, 0.9, 0.15)], [Vector3(-hx, 0.4, 0), Vector3(0.15, 0.9, PEN_SIZE.y)], [Vector3(hx, 0.4, 0), Vector3(0.15, 0.9, PEN_SIZE.y)]]:
+		main.world_builder.add_box(body, e[1], Transform3D(Basis(), e[0]))
+	# hen house on stilts: plank walls, a round door, a thatched lid and a ramp
+	var o := Vector3(-hx + 0.95, 0, -hz + 0.8)
+	for x in [-0.5, 0.5]:
+		for z in [-0.4, 0.4]:
+			c.box("timber", Vector3(0.09, 0.95, 0.09), Transform3D(Basis(), o + Vector3(x, 0.45, z)), 0.02, 0.01)
+	for i in 5:
+		var y := 0.42 + i * 0.135
+		for z in [-0.42, 0.42]:
+			if z > 0.0 and i < 3:
+				for x in [-0.36, 0.36]:
+					c.box("door", Vector3(0.36, 0.13, 0.03), Transform3D(Basis(), o + Vector3(x, y, z)), 0.0, 0.006)
+			else:
+				c.box("door", Vector3(1.08, 0.13, 0.03), Transform3D(Basis(), o + Vector3(0, y, z)), 0.0, 0.006)
+		for x in [-0.53, 0.53]:
+			c.box("door", Vector3(0.03, 0.13, 0.84), Transform3D(Basis(), o + Vector3(x, y, 0)), 0.0, 0.006)
+	c.box("door", Vector3(1.1, 0.03, 0.88), Transform3D(Basis(), o + Vector3(0, 0.36, 0)), 0.0, 0.006)
+	c.beam(o + Vector3(0, 0.36, 0.44), o + Vector3(0.05, 0.02, 1.25), 0.22, 0.03, Vector3.UP)
+	var m := Carpentry.mats()
+	var r := Node3D.new()
+	r.position = o
+	root.add_child(r)
+	c.flush(root, m)
+	c.roof(r, 1.35, 0.42, 0.98, 1.30, m["thatch"], 9)
 
 
 # ------------------------------------------------------------------ hens
 
 ## The hero pressed the action button: grab an escaped hen if one is close.
+func hen_near(p: Vector3) -> bool:
+	for a in get_tree().get_nodes_in_group("animals"):
+		if a.catchable_by(p):
+			return true
+	return false
+
+
+## After loading a save: put the hens already caught back in the pen.
+func restore() -> void:
+	var n := hens_caught
+	for a in get_tree().get_nodes_in_group("animals"):
+		if n > 0 and a.loose:
+			a.loose = false
+			a.home = PEN
+			a.home_r = 1.5
+			a.global_position = PEN + Vector3(randf_range(-1.2, 1.2), 0, randf_range(-1.0, 1.0))
+			a.pick_target()
+			n -= 1
+
+
 func try_catch_hen(p: Vector3) -> bool:
 	for a in get_tree().get_nodes_in_group("animals"):
 		if a.catchable_by(p):
@@ -180,7 +202,7 @@ func quest_lines() -> Array:
 		out.append("Tell Tamsin you hit every target")
 	if int(main.quests.cull) == 1:
 		var n: int = mini(main.kills - cull_start, CULL_NEEDED)
-		out.append("Defeat zombies for Brannoc (%d/%d)" % [n, CULL_NEEDED] if n < CULL_NEEDED else "Report back to Old Brannoc")
+		out.append("Put down the dead for Brannoc (%d/%d)" % [n, CULL_NEEDED] if n < CULL_NEEDED else "Report back to Old Brannoc")
 	if int(main.quests.shards) == 1:
 		out.append("Bring Dorran bone shards (%d/%d)" % [mini(main.shards, SHARDS_NEEDED), SHARDS_NEEDED])
 	return out
@@ -279,11 +301,12 @@ func brannoc_lines(base: Array) -> Array:
 			if main.kills - cull_start >= CULL_NEEDED:
 				main.quests.cull = 2
 				main.pending_call = func():
-					main.player.max_hp += 2
+					main.player.charms += 1
+					main.player.recompute()
 					main.player.hp = main.player.max_hp
 					main.sfx.play("heart")
 					main.sfx.play("charged")
-					main.hud.toast("Brannoc's charm! Your hearts grew by one.")
+					main.hud.toast("Brannoc's charm! Your health has grown.")
 				return [
 					"Ten? Ha! I heard the racket from here.",
 					"My old captain gave me this charm when I first took the gate. It's kept my heart beating forty years. Your turn.",

@@ -194,6 +194,7 @@ func _physics_process(delta: float) -> void:
 		if off.length() > home_r + 0.5:
 			p = home + off.normalized() * (home_r + 0.5) + Vector3(0, p.y - home.y, 0)
 			pick_target()
+		p.y = main.ground_y(p)
 		global_position = p
 		rotation.y = lerp_angle(rotation.y, B.yaw_of(dir), minf(1.0, 10.0 * delta))
 	animate(delta)

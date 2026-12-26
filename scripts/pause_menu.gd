@@ -13,6 +13,7 @@ var status_time := 0.0
 var opened_frame := 0
 
 # Wizard state
+var new_armed := false
 var wiz_active := false
 var wiz_device := -1
 var wiz_step := 0
@@ -42,14 +43,14 @@ func _process(delta: float) -> void:
 	wiz_flash = maxf(wiz_flash - delta, 0.0)
 
 	if not open:
-		if Input.is_action_just_pressed("pause") and not main.game_over_active and not main.dialog_active:
+		if Input.is_action_just_pressed("pause") and main.ready_to_play and not main.game_over_active and not main.dialog_active and not main.rest_menu.open:
 			show_menu()
 		return
 
 	if wiz_active:
 		wizard_process(delta)
 	elif Engine.get_process_frames() > opened_frame:
-		var back_pressed := Input.is_action_just_pressed("attack") and not Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		var back_pressed := Input.is_action_just_pressed("dodge")
 		if Input.is_action_just_pressed("pause") or back_pressed:
 			hide_menu()
 			return
@@ -63,17 +64,20 @@ func _process(delta: float) -> void:
 			choose(selected)
 		elif Input.is_action_just_pressed("move_left"):
 			choose(selected, -1)
-		elif Input.is_action_just_pressed("move_right") and items[selected] in ["Graphics", "Resolution", "Display", "Music"]:
+		elif Input.is_action_just_pressed("move_right") and items[selected] in ["Graphics", "Resolution", "Upscaling", "Display", "Music", "Show fps"]:
 			choose(selected, 1)
 	queue_redraw()
 
 
 func build_items() -> void:
 	items = ["Resume", "Graphics", "Resolution"]
+	if main.graphics.advanced:
+		items.append("Upscaling")
 	if not main.graphics.mobile:
 		items.append("Display")
 	items.append("Music")
-	items.append_array(["Controller setup", "Reset controller mapping", "Quit game"])
+	items.append("Show fps")
+	items.append_array(["Controller setup", "Reset controller mapping", "Start a new game", "Quit game"])
 
 
 func item_label(i: int) -> String:
@@ -82,6 +86,10 @@ func item_label(i: int) -> String:
 			return "Graphics:  < %s >" % main.graphics.quality_name()
 		"Resolution":
 			return "Resolution:  < %s >" % main.graphics.resolution_name()
+		"Upscaling":
+			return "Upscaling:  < %s >" % main.graphics.upscale_name()
+		"Show fps":
+			return "Show fps:  < %s >" % ("On" if main.graphics.show_fps else "Off")
 		"Display":
 			return "Display:  < %s >" % main.graphics.display_name()
 		"Music":
@@ -96,6 +104,8 @@ func show_menu() -> void:
 	selected = 0
 	opened_frame = Engine.get_process_frames()
 	get_tree().paused = true
+	if not main.graphics.mobile:
+		Input.mouse_mode = Input.MOUSE_MODE_VISIBLE
 	main.sfx.play("lock")
 
 
@@ -104,6 +114,7 @@ func hide_menu() -> void:
 	visible = false
 	wiz_active = false
 	get_tree().paused = false
+	main.grab_mouse()
 
 
 func set_status(text: String) -> void:
@@ -119,9 +130,11 @@ func pad_device() -> int:
 
 
 func choose(i: int, dir: int = 1) -> void:
-	if dir < 0 and not items[i] in ["Graphics", "Resolution", "Display", "Music"]:
+	if dir < 0 and not items[i] in ["Graphics", "Resolution", "Upscaling", "Display", "Music", "Show fps"]:
 		return
-	main.sfx.play("shard")
+	main.sfx.play("blip")
+	if items[i] != "Start a new game":
+		new_armed = false
 	match items[i]:
 		"Resume":
 			hide_menu()
@@ -133,6 +146,17 @@ func choose(i: int, dir: int = 1) -> void:
 			main.graphics.toggle_fullscreen()
 		"Music":
 			main.music.cycle(dir)
+		"Upscaling":
+			main.graphics.cycle_upscale(dir)
+		"Show fps":
+			main.graphics.toggle_fps()
+		"Start a new game":
+			if new_armed:
+				main.new_game()
+			else:
+				new_armed = true
+				set_status("This erases your save. Choose it again to confirm.")
+				return
 
 		"Controller setup":
 			var d := pad_device()
@@ -292,33 +316,33 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	var font := get_theme_default_font()
-	draw_rect(Rect2(0, 0, w, h), Color(0.02, 0.03, 0.06, 0.72))
+	draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.012, 0.01, 0.6))
 	var pw := minf(w - 30.0, 340.0)
-	var ph := 72.0 + items.size() * 20.0 + 26.0
+	var ph := 36.0 + items.size() * 15.0 + 30.0
 	var panel := Rect2((w - pw) * 0.5, (h - ph) * 0.5, pw, ph)
-	draw_rect(panel, Color(0.08, 0.07, 0.1, 0.92))
-	draw_rect(panel, Color(0.7, 0.62, 0.45), false, 1.0)
+	draw_rect(panel, Color(0.025, 0.027, 0.025, 0.93))
+	draw_rect(panel, Color(0.7, 0.62, 0.45, 0.6), false, 0.5)
 	if wiz_active:
 		draw_wizard(panel, font)
 	else:
 		draw_centered(font, "PAUSED", Vector2(w * 0.5, panel.position.y + 22), 16, Color(0.95, 0.88, 0.7))
 		item_rects.clear()
 		for i in items.size():
-			var y := panel.position.y + 46 + i * 20
-			var r := Rect2(panel.position.x + 20, y - 13, pw - 40, 18)
+			var y := panel.position.y + 40 + i * 15
+			var r := Rect2(panel.position.x + 20, y - 10, pw - 40, 14)
 			item_rects.append(r)
 			if i == selected:
 				draw_rect(r, Color(0.75, 0.6, 0.3, 0.35))
-				draw_string(font, Vector2(r.position.x + 6, y + 1), ">", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(1, 0.9, 0.6))
-			draw_centered(font, item_label(i), Vector2(w * 0.5, y + 1), 11, Color(1, 1, 1) if i == selected else Color(0.78, 0.76, 0.72))
+				draw_string(font, Vector2(r.position.x + 6, y + 1), ">", HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(1, 0.9, 0.6))
+			draw_centered(font, item_label(i), Vector2(w * 0.5, y + 1), 9, Color(1, 1, 1) if i == selected else Color(0.78, 0.76, 0.72))
 		var pads: Array = controls.pad_devices()
 		var pad_text := "No controller connected"
 		if not pads.is_empty():
 			var d := pad_device()
 			pad_text = "Controller: %s%s" % [Input.get_joy_name(d), "" if Input.is_joy_known(d) or controls.remaps.has(controls.pad_key(d)) else " (unrecognized)"]
-		draw_centered(font, pad_text, Vector2(w * 0.5, panel.end.y - 22), 8, Color(0.65, 0.65, 0.7))
+		draw_centered(font, pad_text, Vector2(w * 0.5, panel.end.y - 17), 7, Color(0.65, 0.65, 0.7))
 	if status_time > 0.0:
-		draw_centered(font, status, Vector2(w * 0.5, panel.end.y - 8), 9, Color(1.0, 0.9, 0.55, minf(status_time, 1.0)))
+		draw_centered(font, status, Vector2(w * 0.5, panel.end.y - 6), 8, Color(1.0, 0.9, 0.55, minf(status_time, 1.0)))
 
 
 func draw_wizard(panel: Rect2, font: Font) -> void:

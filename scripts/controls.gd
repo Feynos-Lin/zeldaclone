@@ -29,47 +29,50 @@ const AXES := {
 
 ## Game actions -> standard controls. "leftx-" means the left stick pushed left.
 const PAD_LAYOUT := {
-	"move_left": ["leftx-", "dpleft"],
-	"move_right": ["leftx+", "dpright"],
+	"move_left": ["leftx-"],
+	"move_right": ["leftx+"],
 	"move_forward": ["lefty-", "dpup"],
 	"move_back": ["lefty+", "dpdown"],
 	"cam_left": ["rightx-"],
 	"cam_right": ["rightx+"],
 	"cam_up": ["righty-"],
 	"cam_down": ["righty+"],
-	"attack": ["x", "b"],
+	"attack": ["rightshoulder"],
+	"heavy": ["righttrigger+"],
+	"shield": ["leftshoulder"],
+	"item": ["lefttrigger+"],
+	"item_next": ["dpright", "dpleft"],
+	"dodge": ["b"],
 	"action": ["a"],
-	"jump": ["y"],
-	"shield": ["righttrigger+"],
-	"item": ["rightshoulder"],
-	"item_next": ["leftshoulder"],
-	"target": ["lefttrigger+"],
-	"recenter": ["rightstick"],
+	"jump": ["a", "leftstick"],
+	"heal": ["x"],
+	"item_alt": ["y"],
+	"target": ["rightstick"],
 	"pause": ["start", "back"],
 }
 
 ## Order and wording of the setup wizard. Each entry: [control, prompt].
 const WIZARD_STEPS := [
-	["a", "Press the BOTTOM face button\n(A on Xbox, Cross on PlayStation)\nRoll · Talk · Confirm"],
-	["b", "Press the RIGHT face button\n(B on Xbox, Circle on PlayStation)\nSword · Back"],
-	["x", "Press the LEFT face button\n(X on Xbox, Square on PlayStation)\nSword"],
-	["y", "Press the TOP face button\n(Y on Xbox, Triangle on PlayStation)\nJump"],
-	["leftshoulder", "Press the LEFT BUMPER\n(LB / L1)\nChange item"],
-	["rightshoulder", "Press the RIGHT BUMPER\n(RB / R1)\nUse item (bow / bomb)"],
-	["lefttrigger", "Pull the LEFT TRIGGER\n(LT / L2)\nLock on"],
-	["righttrigger", "Pull the RIGHT TRIGGER\n(RT / R2)\nShield"],
+	["a", "Press the BOTTOM face button\n(A on Xbox, Cross on PlayStation)\nJump · Talk · Confirm"],
+	["b", "Press the RIGHT face button\n(B on Xbox, Circle on PlayStation)\nDodge · hold to sprint · Back"],
+	["x", "Press the LEFT face button\n(X on Xbox, Square on PlayStation)\nDrink medicine"],
+	["y", "Press the TOP face button\n(Y on Xbox, Triangle on PlayStation)\nChange item"],
+	["leftshoulder", "Press the LEFT BUMPER\n(LB / L1)\nShield"],
+	["rightshoulder", "Press the RIGHT BUMPER\n(RB / R1)\nLight attack"],
+	["lefttrigger", "Pull the LEFT TRIGGER\n(LT / L2)\nBow / bomb"],
+	["righttrigger", "Pull the RIGHT TRIGGER\n(RT / R2)\nHeavy attack"],
 	["start", "Press START / OPTIONS\nPause"],
 	["back", "Press BACK / SELECT / SHARE\nPause"],
 	["dpup", "Press D-PAD UP"],
 	["dpdown", "Press D-PAD DOWN"],
-	["dpleft", "Press D-PAD LEFT"],
-	["dpright", "Press D-PAD RIGHT"],
+	["dpleft", "Press D-PAD LEFT\nChange item"],
+	["dpright", "Press D-PAD RIGHT\nChange item"],
 	["leftx", "Push the LEFT STICK to the LEFT"],
 	["lefty", "Push the LEFT STICK UP"],
 	["rightx", "Push the RIGHT STICK to the LEFT"],
 	["righty", "Push the RIGHT STICK UP"],
-	["leftstick", "CLICK the left stick in (L3)"],
-	["rightstick", "CLICK the right stick in (R3)\nRecenter camera"],
+	["leftstick", "CLICK the left stick in (L3)\nJump"],
+	["rightstick", "CLICK the right stick in (R3)\nLock on"],
 ]
 
 var last_device := "keyboard"
@@ -108,18 +111,21 @@ func setup_keyboard() -> void:
 		"move_right": [KEY_D],
 		"move_forward": [KEY_W, KEY_UP],
 		"move_back": [KEY_S, KEY_DOWN],
-		"cam_left": [KEY_Q, KEY_LEFT],
-		"cam_right": [KEY_E, KEY_RIGHT],
-		"cam_up": [KEY_R],
-		"cam_down": [KEY_F],
+		"cam_left": [KEY_LEFT],
+		"cam_right": [KEY_RIGHT],
+		"cam_up": [KEY_PAGEUP],
+		"cam_down": [KEY_PAGEDOWN],
 		"attack": [KEY_J],
-		"action": [KEY_SHIFT, KEY_K, KEY_ENTER],
-		"jump": [KEY_SPACE],
+		"heavy": [KEY_K, KEY_V],
+		"heavy_mod": [KEY_SHIFT],
+		"dodge": [KEY_SPACE],
+		"action": [KEY_E, KEY_ENTER],
+		"jump": [KEY_F],
 		"shield": [KEY_L, KEY_CTRL],
-		"item": [KEY_I],
-		"item_next": [KEY_O],
+		"heal": [KEY_R],
+		"item": [KEY_G, KEY_I],
+		"item_next": [KEY_Q, KEY_O],
 		"target": [KEY_TAB],
-		"recenter": [KEY_C],
 		"pause": [KEY_ESCAPE, KEY_P],
 		"fullscreen": [KEY_F11],
 	}
@@ -184,15 +190,18 @@ func events_for(device: int, binding: String) -> Array:
 
 func rebuild_pad_bindings() -> void:
 	for action in PAD_LAYOUT:
+		if action == "item_alt":
+			continue
 		if not InputMap.has_action(action):
 			InputMap.add_action(action, 0.25)
 		for e in InputMap.action_get_events(action):
 			if e is InputEventJoypadButton or e is InputEventJoypadMotion:
 				InputMap.action_erase_event(action, e)
+	for action in PAD_LAYOUT:
 		for device in pad_devices():
 			for binding in PAD_LAYOUT[action]:
 				for e in events_for(device, binding):
-					InputMap.action_add_event(action, e)
+					InputMap.action_add_event("item_next" if action == "item_alt" else action, e)
 
 
 func _on_joy_connection(device: int, connected: bool) -> void:
@@ -287,17 +296,17 @@ func confirm_name() -> String:
 			return button_name("a")
 		"touch":
 			return "A"
-	return "Space"
+	return "E"
 
 
 func hint_text() -> String:
 	match last_device:
 		"gamepad":
-			return "Left stick: move · %s/%s: sword · %s: roll / talk · %s: jump · %s: shield · %s: use item (hold to aim) · %s: change item · %s: lock on · %s: pause" % [
-				button_name("x"), button_name("b"), button_name("a"), button_name("y"), button_name("righttrigger"), button_name("rightshoulder"), button_name("leftshoulder"), button_name("lefttrigger"), button_name("start")]
+			return "%s: attack · %s: heavy (hold to charge) · %s: shield, tap as a blow lands to turn it · %s: dodge, hold to sprint · %s: medicine · %s: lock on · %s: jump / talk · %s: bow or bomb · %s: change item · %s: pause" % [
+				button_name("rightshoulder"), button_name("righttrigger"), button_name("leftshoulder"), button_name("b"), button_name("x"), button_name("rightstick"), button_name("a"), button_name("lefttrigger"), button_name("y"), button_name("start")]
 		"touch":
-			return "Stick: move · B: sword · A: roll / talk · J: jump · R: shield · I: bow / bomb (hold to aim) · +: change item · Z: lock on"
-	return "WASD move · J / click: sword · Space: jump / talk · Shift: roll · L / right-click: shield · I: bow / bomb (hold to aim) · O / wheel: change item · Tab: lock on · Q/E R/F: camera · Esc: pause"
+			return "ATK: attack · HVY: heavy (hold) · SHD: shield, tap as a blow lands to turn it · DGE: dodge, hold to sprint · +: medicine · LCK: lock on · A: talk / jump · ITM: bow or bomb"
+	return "Click: attack · Shift+click or K: heavy (hold to charge) · Right-click: shield, tap as a blow lands to turn it · Space: dodge, hold to sprint · R: medicine · Tab: lock on · E: talk / rest · F: jump · G: bow or bomb · Q / wheel: change item"
 
 
 func rumble(weak: float, strong: float, duration: float) -> void:

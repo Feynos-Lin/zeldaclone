@@ -21,9 +21,9 @@ func _ready() -> void:
 	add_child(face)
 	var straw := B.paint_mat(Color(0.86, 0.74, 0.45), "hair", 62)
 	ring_mat = B.mat(Color(0.8, 0.2, 0.15))
-	B.mesh(face, B.cyl(0.5, 0.5, 0.16, 16), Vector3.ZERO, straw, Vector3(90, 0, 0))
-	B.mesh(face, B.cyl(0.36, 0.36, 0.17, 16), Vector3.ZERO, B.mat(Color(0.92, 0.9, 0.82)), Vector3(90, 0, 0))
-	B.mesh(face, B.cyl(0.24, 0.24, 0.18, 16), Vector3.ZERO, ring_mat, Vector3(90, 0, 0))
+	B.mesh(face, B.cyl(0.5, 0.5, 0.16, 40), Vector3.ZERO, straw, Vector3(90, 0, 0))
+	B.mesh(face, B.cyl(0.36, 0.36, 0.17, 40), Vector3.ZERO, B.mat(Color(0.92, 0.9, 0.82)), Vector3(90, 0, 0))
+	B.mesh(face, B.cyl(0.24, 0.24, 0.18, 40), Vector3.ZERO, ring_mat, Vector3(90, 0, 0))
 	B.mesh(face, B.cyl(0.1, 0.1, 0.19, 12), Vector3.ZERO, B.mat(Color(0.95, 0.85, 0.3)), Vector3(90, 0, 0))
 
 
