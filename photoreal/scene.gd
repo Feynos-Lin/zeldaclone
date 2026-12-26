@@ -1,6 +1,6 @@
 extends Node3D
 ## Photoreal look test: a cottage in a forest clearing at golden hour, for Godot 4.8 Forward+.
-## Walk with WASD / left stick, look with the mouse / right stick, Shift to run, 1-4 jump to viewpoints,
+## Walk with WASD / left stick, look with the mouse / right stick, Shift to run, 1-8 jump to viewpoints,
 ## F1 toggles global illumination, F2 volumetric light, F3 temporal upscaling, Esc quits.
 ## PHOTO_OUT=<dir> renders the viewpoints to PNG and quits.
 
@@ -19,7 +19,11 @@ const VIEWS := {
 	"clearing": [Vector3(0.9, 1.5, 6.4), Vector3(2.5, 1.9, -6.0), 58.0],
 	"cottage": [Vector3(0.6, 1.6, -1.6), Vector3(5.2, 1.75, -6.2), 50.0],
 	"forest": [Vector3(-3.2, 0.75, 1.0), Vector3(-11.0, 1.9, -13.0), 48.0],
-	"hero": [Vector3(-0.35, 1.25, 3.55), Vector3(0.35, 1.0, 0.4), 38.0],
+	"people": [Vector3(0.1, 1.35, 4.7), Vector3(0.42, 0.98, 0.0), 40.0],
+	"face_hero": [Vector3(0.72, 1.62, 1.55), Vector3(0.37, 1.57, 0.45), 30.0],
+	"face_guard": [Vector3(-0.30, 1.70, 0.68), Vector3(-1.03, 1.61, -0.35), 28.0],
+	"face_lady": [Vector3(1.20, 1.50, 1.08), Vector3(1.25, 1.40, -0.10), 28.0],
+	"face_child": [Vector3(1.55, 1.22, 2.02), Vector3(1.85, 1.10, 1.00), 28.0],
 }
 
 func tex(n: String) -> Texture2D: return load("res://materials/%s" % n)
@@ -368,16 +372,53 @@ func build_fence() -> void:
 		prev = p
 	add_mesh(boxes["timber"].commit(), pbr("timber", 0.8, false, 1.4, 0.6, Vector3(1.25, 1.25, 1.2)))
 
-func build_hero() -> void:
-	var mesh: ArrayMesh = load("res://hero/hero_mesh.res"); var m := ShaderMaterial.new(); m.shader = load("res://hero.gdshader")
-	m.set_shader_parameter("front_tex", (mesh.surface_get_material(0) as ShaderMaterial).get_shader_parameter("front_tex")); m.set_shader_parameter("detail", tex("plaster_n.png"))
-	var p := Vector3(0.55, 0, 0.45); p.y = height(p.x, p.z) - 0.005; add_mesh(mesh, m, Transform3D(Basis(Vector3.UP, PI - 0.3), p)).gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
+const PEOPLE := {   # name: [x, z, turn (degrees, 0 faces the camera path)]
+	"hero": [0.35, 0.45, 4.0], "guard": [-1.05, -0.35, 22.0], "lady": [1.25, -0.10, -20.0], "child": [1.85, 1.00, -34.0],
+}
+var bodies: Array[Skeleton3D] = []
+var age := 0.0
+
+func build_people() -> void:
+	for n: String in PEOPLE:
+		if not ResourceLoader.exists("res://people/%s.glb" % n): continue
+		var q: Array = PEOPLE[n]; var p: Node3D = (load("res://people/%s.glb" % n) as PackedScene).instantiate(); p.name = n
+		p.position = Vector3(q[0], height(q[0], q[1]) - 0.004, q[1]); p.rotation_degrees.y = q[2]; add_child(p)
+		for m: MeshInstance3D in p.find_children("*", "MeshInstance3D", true, false):
+			m.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC; m.extra_cull_margin = 0.5
+			for i in m.mesh.get_surface_count(): m.set_surface_override_material(i, person_mat(m.mesh.surface_get_material(i), n))
+		bodies.append(p.find_children("*", "Skeleton3D", true, false)[0])
+
+func person_mat(src: BaseMaterial3D, who: String) -> Material:
+	var n := src.resource_name.get_slice(".", 0)
+	if n == "hair" or n == "brow":
+		var h := ShaderMaterial.new(); h.shader = load("res://hair.gdshader"); h.set_shader_parameter("alb", src.albedo_texture); h.set_shader_parameter("shine", 1.0 if n == "hair" else 0.2); return h
+	var m: StandardMaterial3D = src.duplicate(); m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	match n:
+		"skin": m.albedo_color = Color(0.86, 0.84, 0.83) * (0.80 if who == "lady" else 1.0); m.albedo_color.a = 1.0; m.subsurf_scatter_enabled = true; m.subsurf_scatter_strength = 0.22; m.subsurf_scatter_skin_mode = true; m.metallic_specular = 0.42
+		"eye": m.albedo_color = Color(0.8, 0.8, 0.8); m.roughness = 0.08; m.metallic_specular = 0.6; m.clearcoat_enabled = true; m.clearcoat = 1.0; m.clearcoat_roughness = 0.03
+		"lash": m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		"steel", "mail", "gold", "leather", "boots", "soles", "glove", "wood", "shieldwood", "rope": pass
+		_: m.albedo_color = Color(0.80, 0.80, 0.80); m.rim_enabled = true; m.rim = 0.10; m.rim_tint = 0.9; m.metallic_specular = 0.25   # wool and linen fuzz
+	return m
+
+func turn(s: Skeleton3D, bone: String, axis: Vector3, a: float) -> void:
+	var i := s.find_bone(bone)
+	if i < 0: return
+	var g := s.get_bone_global_rest(i).basis.orthonormalized(); var ax := (g.inverse() * axis).normalized()   # axis given in body space
+	s.set_bone_pose_rotation(i, s.get_bone_rest(i).basis.get_rotation_quaternion() * Quaternion(ax, a))
+
+func idle(t: float) -> void:   # quiet standing: breathing, small weight shifts, glances
+	for k in bodies.size():
+		var s := bodies[k]; var u := t * (0.9 + 0.13 * k) + k * 2.1; var br := sin(u * 1.5)
+		turn(s, "spine03", Vector3.RIGHT, -0.010 * br); turn(s, "spine02", Vector3.RIGHT, -0.008 * br); turn(s, "spine05", Vector3.BACK, 0.010 * sin(u * 0.37))
+		turn(s, "clavicle.L", Vector3.BACK, 0.012 * br); turn(s, "clavicle.R", Vector3.BACK, -0.012 * br)
+		turn(s, "neck02", Vector3.UP, 0.12 * sin(u * 0.31) * sin(u * 0.17 + 1.0)); turn(s, "head", Vector3.RIGHT, 0.03 * sin(u * 0.43 + 0.6))
 
 func build_light() -> void:
-	var sun := DirectionalLight3D.new(); sun.basis = Basis.looking_at(SUN); sun.light_color = Color(1.0, 0.80, 0.56); sun.light_energy = 6.0; sun.light_angular_distance = 0.6; sun.shadow_enabled = true; sun.directional_shadow_max_distance = 48.0; sun.directional_shadow_split_1 = 0.08; sun.directional_shadow_split_2 = 0.2; sun.directional_shadow_split_3 = 0.45; sun.directional_shadow_blend_splits = true; sun.light_volumetric_fog_energy = 1.7; sun.light_indirect_energy = 1.3; add_child(sun)
+	var sun := DirectionalLight3D.new(); sun.basis = Basis.looking_at(SUN); sun.light_color = Color(1.0, 0.85, 0.66); sun.light_energy = 4.4; sun.light_angular_distance = 0.6; sun.shadow_enabled = true; sun.directional_shadow_max_distance = 48.0; sun.directional_shadow_split_1 = 0.08; sun.directional_shadow_split_2 = 0.2; sun.directional_shadow_split_3 = 0.45; sun.directional_shadow_blend_splits = true; sun.light_volumetric_fog_energy = 1.7; sun.light_indirect_energy = 1.3; add_child(sun)
 	env = Environment.new(); env.background_mode = Environment.BG_SKY; var sm := PhysicalSkyMaterial.new(); sm.turbidity = 7.0; sm.energy_multiplier = 4.0; sm.ground_color = Color(0.1, 0.08, 0.05); env.sky = Sky.new(); env.sky.sky_material = sm
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY; env.ambient_light_energy = 1.0; env.ambient_light_sky_contribution = 1.0
-	env.tonemap_mode = Environment.TONE_MAPPER_AGX; env.tonemap_exposure = 1.75; env.tonemap_white = 8.0
+	env.tonemap_mode = Environment.TONE_MAPPER_AGX; env.tonemap_exposure = 1.55; env.tonemap_white = 8.0
 	env.sdfgi_enabled = true; env.sdfgi_use_occlusion = true; env.sdfgi_cascades = 4; env.sdfgi_min_cell_size = 0.2; env.sdfgi_bounce_feedback = 0.5; env.sdfgi_energy = 1.6
 	env.ssao_enabled = true; env.ssao_radius = 0.7; env.ssao_intensity = 1.6; env.ssil_enabled = true; env.ssil_intensity = 1.0
 	env.volumetric_fog_enabled = true; env.volumetric_fog_density = 0.012; env.volumetric_fog_anisotropy = 0.72; env.volumetric_fog_length = 60.0; env.volumetric_fog_albedo = Color(0.95, 0.93, 0.9); env.volumetric_fog_ambient_inject = 0.12
@@ -388,7 +429,7 @@ func build_light() -> void:
 # ------------------------------------------------------------------ run
 func _ready() -> void:
 	hills.frequency = 0.022; hills.seed = 4; small.frequency = 0.35; small.seed = 9
-	build_light(); build_ground(); build_forest(); build_undergrowth(); build_cottage(); build_fence(); build_hero()
+	build_light(); build_ground(); build_forest(); build_undergrowth(); build_cottage(); build_fence(); build_people(); idle(0.0)
 	cam = Camera3D.new(); cam.near = 0.05; cam.far = 220.0; add_child(cam); cam.current = true
 	get_viewport().mesh_lod_threshold = 1.0
 	if OS.has_environment("PHOTO_OUT"): shots(); return
@@ -397,7 +438,8 @@ func _ready() -> void:
 
 func view(k: String) -> void:
 	var v: Array = VIEWS[k]; var p: Vector3 = v[0]; var t: Vector3 = v[1]; p.y += height(p.x, p.z); t.y += height(t.x, t.z); cam.position = p; cam.look_at(t); cam.fov = v[2]; yaw = cam.rotation.y; pitch = cam.rotation.x
-	var a := CameraAttributesPractical.new(); a.dof_blur_far_enabled = true; a.dof_blur_far_distance = 3.4 if k == "hero" else 16.0; a.dof_blur_far_transition = 4.0 if k == "hero" else 25.0; a.dof_blur_amount = 0.09 if k == "hero" else 0.03; cam.attributes = a
+	var a := CameraAttributesPractical.new(); a.dof_blur_far_enabled = true; var close := k.begins_with("face"); var grp := k == "people"
+	a.dof_blur_far_distance = 1.7 if close else (6.5 if grp else 16.0); a.dof_blur_far_transition = 2.5 if close else (5.0 if grp else 25.0); a.dof_blur_amount = 0.10 if close else (0.06 if grp else 0.03); cam.attributes = a
 
 func shots() -> void:
 	var list := OS.get_environment("PHOTO_VIEWS").split(",", false)
@@ -416,7 +458,11 @@ func _input(e: InputEvent) -> void:
 			KEY_1: view("clearing")
 			KEY_2: view("cottage")
 			KEY_3: view("forest")
-			KEY_4: view("hero")
+			KEY_4: view("people")
+			KEY_5: view("face_hero")
+			KEY_6: view("face_guard")
+			KEY_7: view("face_lady")
+			KEY_8: view("face_child")
 			KEY_F1: env.sdfgi_enabled = not env.sdfgi_enabled
 			KEY_F2: env.volumetric_fog_enabled = not env.volumetric_fog_enabled
 			KEY_F3: 
@@ -432,4 +478,5 @@ func _process(dt: float) -> void:
 	if m.length() > 0.0:
 		var p := cam.position + (Basis(Vector3.UP, yaw) * Vector3(m.x, 0, m.y)).limit_length(1.0) * dt * (5.5 if Input.is_physical_key_pressed(KEY_SHIFT) or Input.is_joy_button_pressed(0, JOY_BUTTON_LEFT_STICK) else 2.2)
 		p.x = clampf(p.x, -38, 38); p.z = clampf(p.z, -38, 38); p.y = lerpf(p.y, height(p.x, p.z) + 1.6, minf(1.0, dt * 8.0)); cam.position = p
-	hud.text = "%d fps   %s   1-4 views · F1 bounce light %s · F2 light shafts %s · F3 FSR2 upscaling %s · Esc quit" % [Engine.get_frames_per_second(), RenderingServer.get_video_adapter_name(), "on" if env.sdfgi_enabled else "off", "on" if env.volumetric_fog_enabled else "off", "on" if get_viewport().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 else "off"]
+	age += dt; idle(age)
+	hud.text = "%d fps   %s   1-8 views · F1 bounce light %s · F2 light shafts %s · F3 FSR2 upscaling %s · Esc quit" % [Engine.get_frames_per_second(), RenderingServer.get_video_adapter_name(), "on" if env.sdfgi_enabled else "off", "on" if env.volumetric_fog_enabled else "off", "on" if get_viewport().scaling_3d_mode == Viewport.SCALING_3D_MODE_FSR2 else "off"]

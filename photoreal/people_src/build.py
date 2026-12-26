@@ -1,0 +1,90 @@
+import sys,os,pickle; HERE=os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0,HERE); os.chdir(HERE)
+from head import *; import view, dress, body
+from mathutils import Vector
+A=os.path.abspath; os.makedirs('out',exist_ok=True); os.makedirs('glb',exist_ok=True)
+# garment -> (fabric, tile metres, sRGB colour, roughness offset, relief)
+G=dict(trousers=('linen',.17,(.47,.42,.37)),tunic=('wool',.15,(.44,.275,.18)),boots=('leather',.30,(.33,.225,.15)),soles=('leather',.2,(.17,.12,.085)),rope=('fibre',.10,(.70,.58,.40)),dress=('wool',.15,(.30,.40,.235)),apron=('linen',.17,(.70,.61,.47)),
+ hose=('linen',.12,(.20,.18,.165)),mail=('mail',.30,(.62,.62,.64)),tabard=('wool',.13,(.36,.17,.45)),gold=('fibre',.06,(.86,.62,.20)),steel=('steel',.6,(.62,.62,.64)),glove=('leather',.16,(.26,.18,.125)),wood=('wood',.35,(.44,.29,.17)),leather=('leather',.3,(.27,.18,.12)),
+ shieldwood=('wood',.5,(.36,.24,.15)),trim_hero=('wool',.12,(.25,.155,.095)),trim_child=('wool',.12,(.33,.33,.18)),trim_lady=('wool',.12,(.22,.30,.17)),trim_guard=('wool',.12,(.80,.60,.24)),tunic_child=('wool',.15,(.45,.44,.255)),trousers_child=('linen',.17,(.40,.29,.19)))
+def texset(k):
+    if os.path.exists(f'out/{k}_a.jpg') and '--tex' not in sys.argv: return
+    fab,_,c=G[k]; d=np.load(f'tex/{fab}.npz'); a=np.clip(np.power(np.array(c),2.2)*(d['shade']/d['shade'].mean())[...,None],0,1)**(1/2.2); cv2.imwrite(f'out/{k}_a.jpg',(a[...,::-1]*255).astype(np.uint8),[1,93]); cv2.imwrite(f'out/{fab}_n.jpg',(np.clip(d['nrm'][...,::-1],0,1)*255).astype(np.uint8),[1,94]); r=np.clip(d['rough'],.12 if fab=='steel' else .3,1); R=(r*255).astype(np.uint8); cv2.imwrite(f'out/{fab}_r.jpg',cv2.merge([np.full_like(R,int(d['metal']*255)),R,np.full_like(R,255)]),[1,93])
+def material(name,a,n=None,r=None,rough=.6,ns=1.,vc=True,sss=0,sp=.5):
+    m=bpy.data.materials.new(name); m.use_nodes=True; nt=m.node_tree; b=nt.nodes['Principled BSDF']; N=nt.nodes.new; T=lambda f,nc=False:(lambda t:(setattr(t,'image',bpy.data.images.load(A(f),check_existing=True)),setattr(t.image.colorspace_settings,'name','Non-Color') if nc else None,t)[2])(N('ShaderNodeTexImage'))
+    t=T(a); o=t.outputs[0]
+    if vc: v=N('ShaderNodeVertexColor'); v.layer_name='Col'; x=N('ShaderNodeMix'); x.data_type='RGBA'; x.blend_type='MULTIPLY'; x.inputs[0].default_value=1; nt.links.new(o,x.inputs[6]); nt.links.new(v.outputs[0],x.inputs[7]); o=x.outputs[2]
+    nt.links.new(o,b.inputs['Base Color']); b.inputs['Roughness'].default_value=rough; b.inputs['Specular IOR Level'].default_value=sp
+    if n: q=N('ShaderNodeNormalMap'); q.inputs[0].default_value=ns; nt.links.new(T(n,1).outputs[0],q.inputs['Color']); nt.links.new(q.outputs[0],b.inputs['Normal'])
+    if r: s=N('ShaderNodeSeparateColor'); nt.links.new(T(r,1).outputs[0],s.inputs[0]); nt.links.new(s.outputs[1],b.inputs['Roughness']); nt.links.new(s.outputs[2],b.inputs['Metallic'])
+    if sss: b.inputs['Subsurface Weight'].default_value=sss; b.inputs['Subsurface Radius'].default_value=(1,.35,.2); b.inputs['Subsurface Scale'].default_value=.006
+    return m
+def boxuv(m,tile):
+    f=m.f; L=[];
+    n4=np.array([a if len(a)==4 else [a[0],a[1],a[2],a[2]] for a in f if len(a)<5]); 
+    for a in f:
+        p=m.v[a]; n=np.abs(np.cross(p[1]-p[0],p[2]-p[0])) if len(a)<4 else np.abs(np.cross(p[2]-p[0],p[3]-p[1])); k=int(np.argmax(n*[1,.8,1.15])); L.append(p[:,[2,1]] if k==0 else p[:,[0,2]] if k==1 else p[:,[0,1]])
+    return np.concatenate(L)/tile
+def shade(m,P,kind):
+    """grime and wear: darker in folds, dusty lower down"""
+    n=m.normals(); s=np.zeros(len(m.v)); c=np.zeros(len(m.v)); E=np.concatenate([np.stack([a,a[1:]+a[:1]],1) for a in m.f]); lap=np.zeros_like(m.v); np.add.at(lap,E[:,0],m.v[E[:,1]]); np.add.at(c,E[:,0],1); lap=lap/np.maximum(c,1)[:,None]-m.v; k=(lap*n).sum(1)
+    t=cKDTree(m.v[::2]); 
+    k=ndi_smooth(m,k,E,10); k=k/(np.percentile(np.abs(k),92)+1e-9); o=1-.30*np.clip(k,0,1.2)+.08*np.clip(-k,0,1); o*=1+.10*fbm(m.v,2.2,4); g=np.clip(1-m.v[:,1]/.42,0,1)**1.5
+    if kind in('steel',): o=1-.35*np.clip(k,0,1)-.25*np.clip(fbm(m.v,5,4)-.1,0,1)-.12*np.clip(fbm(m.v,22,9),0,1)
+    col=np.repeat(o[:,None],3,1); d=np.array([.62,.53,.43]); w=(.55*g*(.7+.5*fbm(m.v,7,8)))[:,None]; return np.clip(col*(1-w)+d*w*o[:,None],.08,1)
+def ndi_smooth(m,k,E,it):
+    from scipy.sparse import coo_matrix
+    n=len(k); W=coo_matrix((np.ones(len(E)),(E[:,0],E[:,1])),(n,n)).tocsr(); d=np.asarray(W.sum(1)).ravel()+1e-9
+    for _ in range(it): k=.5*k+.5*(W@k)/d
+    return k
+def put(m,name,mt,uv,W,arm,bn,col=None,corner=True):
+    o=m.obj(name); me=o.data; l=me.uv_layers.new(name='UV'); f=np.concatenate([np.asarray(a) for a in m.f]); uv=uv if corner else uv[f]; l.data.foreach_set('uv',uv.astype(np.float32).ravel())
+    if col is not None: a=me.color_attributes.new('Col','BYTE_COLOR','POINT'); a.data.foreach_set('color',np.c_[col,np.ones(len(col))].astype(np.float32).ravel()); me.color_attributes.active_color=a
+    if hasattr(m,'nr'): me.normals_split_custom_set_from_vertices(B2(m.nr).tolist())
+    me.materials.append(mt); skinw(o,W,bn); return o
+def skinw(o,W,bn):
+    W=np.where(W<.01,0,W); top=np.sort(W,1)[:,-4][:,None]; W=np.where(W<top,0,W); W/=W.sum(1,keepdims=True)+1e-9
+    for j,b in enumerate(bn):
+        i=np.flatnonzero(W[:,j]>.004)
+        if len(i)==0: continue
+        g=o.vertex_groups.new(name=b); q=(W[i,j]*50).round().astype(int)
+        for v in np.unique(q):
+            if v: g.add(i[q==v].tolist(),v/50,'REPLACE')
+def person(n,S=4096,skinmaps=True):
+    P=Person(n,'L' if n=='guard' else None); P.sleeve=dict(hero=1.8,lady=1.8,child=.8,guard=9)[n]; P.nk=P.J['neck01'][2]; bn=P.bn; O=[]
+    ad=bpy.data.armatures.new('Rig'); arm=bpy.data.objects.new('Rig',ad); bpy.context.scene.collection.objects.link(arm); bpy.context.view_layer.objects.active=arm; bpy.ops.object.mode_set(mode='EDIT'); eb={}
+    for b,p,h,t in P.h['bones']:
+        e=ad.edit_bones.new(b); e.head=B2(h); e.tail=B2(t if np.linalg.norm(t-h)>.004 else h+[0,.01,0]); eb[b]=e
+    for b,p,h,t in P.h['bones']:
+        if p: eb[b].parent=eb[p]
+    bpy.ops.object.mode_set(mode='OBJECT')
+    if skinmaps or not os.path.exists(f'out/{n}_skin_a.jpg'): skin(P,S); eyetex(n)
+    one=lambda b,k: np.eye(len(bn))[bn.index(b)][None].repeat(k,0)
+    F=P.h['F']['body']; k=np.zeros(len(P.V),bool); b=P.piece('body'); u=np.unique(F[...,0]); k[u]=dress.visible_body(P)
+    if n=='guard': k&=(P.R['hand']<.3)&(P.R['arm']<.3)
+    F=F[k[F[...,0]].any(1)]; u,inv=np.unique(F[...,0],return_inverse=True); m=Mesh(P.V[u],inv.reshape(-1,4)); o=put(m,'Skin',material('skin',f'out/{n}_skin_a.jpg',f'out/{n}_skin_n.jpg',f'out/{n}_skin_r.jpg',vc=False,sss=.12),P.h['vt'][F[...,1].ravel()],P.W[u],arm,bn); s=o.modifiers.new('s','SUBSURF'); s.levels=s.render_levels=2; bpy.context.view_layer.objects.active=o; bpy.ops.object.modifier_apply(modifier='s'); O.append(o)
+    em=material('eye',f'out/{n}_eye_a.png',rough=.06,vc=False); hb='head'
+    e=merge([eyeball(P,'l'),eyeball(P,'r')]); O.append(put(e,'Eyes',em,e.uv,one(hb,len(e.v)),arm,bn,corner=False))
+    br,la=brows_lashes(P); hairtex(n+'_brow',SKIN[n]['brow'],.8,1.1,.3); hairtex(n+'_lash',C(.09,.06,.045) if n!='lady' else C(.3,.27,.24),1,1,.1); O.append(put(br,'Brows',material('brow',f'out/{n}_brow.png',rough=.6,vc=False,sp=.2),br.uv,one(hb,len(br.v)),arm,bn,corner=False))
+    if la: O.append(put(la,'Lashes',material('lash',f'out/{n}_lash.png',rough=.6,vc=False,sp=.2),la.uv,one(hb,len(la.v)),arm,bn,corner=False))
+    if n!='guard': h=hair(P); hairtex(n+'_hair',HAIRC[n]); O.append(put(h,'Hair',material('hair',f'out/{n}_hair.png',rough=.62,vc=False,sp=.22),h.uv,one(hb,len(h.v)),arm,bn,corner=False))
+    hp='wrist.L'
+    for part,(v,f,t) in pickle.load(open(f'd_{n}.pkl','rb')).items():
+        if n=='child' and t in('tunic','trousers'): t+='_child'
+        m=Mesh(v,f); texset(t); fab,tile,_=G[t]; W=P.weights(m.v)
+        if part in('shaft','spearhead'): W=one(hp,len(m.v))
+        if part in('scabbard','hilt'): W=one('root',len(m.v))
+        if part in('shield','shieldrim'): W=one('spine02' if 'spine02' in bn else 'spine03',len(m.v))
+        if part in('dress','apron','tabard','tunic','mail','trim'):   # skirts hang from the hips more than the legs
+            y0=P.J['upperleg01.L'][2][1]; q=np.clip((y0-m.v[:,1])/.10,0,1)[:,None]*.45; W=W*(1-q)+one('root',1)*q
+        if part=='armour': c=P.V[P.bodyi]; hd=(m.v[:,1]>P.nk[1]+.055)&(np.abs(m.v[:,0])<.16); W[hd]=one('head',1)
+        O.append(put(m,part.capitalize(),material(t,f'out/{t}_a.jpg',f'out/{fab}_n.jpg',f'out/{fab}_r.jpg',ns=.8),boxuv(m,tile),W,arm,bn,shade(m,P,t)))
+    for o in O: o.parent=arm; d=o.modifiers.new('Armature','ARMATURE'); d.object=arm
+    return P,arm,O
+if __name__=='__main__':
+    R=[]
+    for n in sys.argv[1].split(','):
+        bpy.ops.wm.read_factory_settings(use_empty=True); P,arm,O=person(n,int(sys.argv[2])); H=P.H
+        bpy.ops.object.select_all(action='SELECT'); bpy.ops.export_scene.gltf(filepath=A(f'glb/{n}.glb'),export_format='GLB',use_selection=True,export_yup=True,export_vertex_color='MATERIAL',export_tangents=False,export_animations=False,export_all_influences=False,export_skins=True,export_def_bones=False)
+        print(n,'tris',sum(len(p.vertices)-2 for o in O for p in o.data.polygons),os.path.getsize(f'glb/{n}.glb')//2**20,'MB',flush=True)
+        if '--look' in sys.argv:
+            view.stage(28); R=np.hstack([view.shot('/tmp/b.png',a,H*.72,H*2.35,(0,0,H*(.56 if n=='guard' else .5)),30,430,820) for a in (.3,2.9)]+[view.shot('/tmp/b.png',.38,H*.93,H*.78 if n!='child' else .75,(0,0,H*.86),30,560,820)]); cv2.imwrite(f'b_{n}.jpg',R,[1,92])

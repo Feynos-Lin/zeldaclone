@@ -1,0 +1,8 @@
+makehuman/
+tex/
+out/
+glb/
+*.so
+*.pkl
+b_*.jpg
+__pycache__/
