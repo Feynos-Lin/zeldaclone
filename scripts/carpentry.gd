@@ -83,10 +83,12 @@ func beam(a: Vector3, b: Vector3, w: float, d: float, face := Vector3.BACK) -> v
 ## A cottage W x D metres with its door in the +Z wall. Returns the door's x.
 func cottage(house: Node3D, W: float, D: float, H: float, tint: Vector3, glass: Material, sd: int) -> float:
 	rng.seed = sd; var I := Basis(); var hw := W * 0.5; var hd := D * 0.5
-	box("stone", Vector3(W + 0.24, 1.15, D + 0.24), Transform3D(I, Vector3(0, 0.12, 0)), 0.05, 0.03)
-	# front wall (+Z) with door and window openings, the rest solid
+	# front wall (+Z) with door and window openings, the rest solid; the footing stops either side of the door
 	var dx := -W * 0.225; var wx := W * 0.225
-	for r in [[-hw, dx - 0.5, 0.0, H], [dx + 0.5, wx - 0.62, 0.0, H], [wx + 0.62, hw, 0.0, H], [dx - 0.5, dx + 0.5, 2.02, H], [wx - 0.62, wx + 0.62, 0.0, 1.0], [wx - 0.62, wx + 0.62, 1.95, H]]:
+	for r in [[-hw - 0.12, dx - 0.60], [dx + 0.60, hw + 0.12]]:
+		box("stone", Vector3(r[1] - r[0], 1.15, D + 0.24), Transform3D(I, Vector3((r[0] + r[1]) * 0.5, 0.12, 0)), 0.05, 0.03)
+	box("stone", Vector3(1.3, 1.15, 0.5), Transform3D(I, Vector3(dx, 0.12, -hd + 0.13)), 0.05, 0.03)
+	for r in [[-hw, dx - 0.56, 0.0, H], [dx + 0.56, wx - 0.62, 0.0, H], [wx + 0.62, hw, 0.0, H], [dx - 0.56, dx + 0.56, 2.22, H], [wx - 0.62, wx + 0.62, 0.0, 1.0], [wx - 0.62, wx + 0.62, 1.95, H]]:
 		box("plaster", Vector3(r[1] - r[0], r[3] - r[2], 0.3), Transform3D(I, Vector3((r[0] + r[1]) * 0.5, (r[2] + r[3]) * 0.5, hd - 0.15)), 0.0, 0.001)
 	box("plaster", Vector3(W, H, 0.3), Transform3D(I, Vector3(0, H * 0.5, -hd + 0.15)))
 	for s in [-1.0, 1.0]:
@@ -97,12 +99,14 @@ func cottage(house: Node3D, W: float, D: float, H: float, tint: Vector3, glass: 
 		for y in [0.78, H - 0.05]: beam(Vector3(s * hw, y, -hd), Vector3(s * hw, y, hd), 0.2, 0.18, Vector3(s, 0, 0))
 		beam(Vector3(s * hw, 0.85, hd - 0.2), Vector3(s * hw, H - 0.1, 0.15), 0.15, 0.15, Vector3(s, 0, 0)); beam(Vector3(s * hw, 0.85, -hd + 0.2), Vector3(s * hw, H - 0.1, -0.15), 0.15, 0.15, Vector3(s, 0, 0))
 		for e in [-1.0, 1.0]: beam(Vector3(s * (hw + 0.32), H - 0.3, e * (hd + 0.42)), Vector3(s * (hw + 0.32), H + 2.18, 0), 0.2, 0.08, Vector3(s, 0, 0))
-	for x in [-hw + 0.1, dx - 0.6, dx + 0.6, 0.12, hw - 0.1]: beam(Vector3(x, 0.68 if absf(x - dx) > 0.7 else 0.0, hd), Vector3(x, H, hd), 0.2, 0.18)
-	beam(Vector3(-hw, 0.78, hd), Vector3(dx - 0.6, 0.78, hd), 0.2, 0.18); beam(Vector3(dx + 0.6, 0.78, hd), Vector3(hw, 0.78, hd), 0.2, 0.18); beam(Vector3(-hw - 0.1, H - 0.05, hd), Vector3(hw + 0.1, H - 0.05, hd), 0.22, 0.2); beam(Vector3(dx - 0.62, 2.1, hd + 0.02), Vector3(dx + 0.62, 2.1, hd + 0.02), 0.18, 0.2); beam(Vector3(hw - 0.25, 0.9, hd), Vector3(hw - 0.98, H - 0.15, hd), 0.14, 0.15)
-	# door: planks, iron straps, handle, step
-	for i in 6: box("door", Vector3(0.158, 1.98, 0.055), Transform3D(I, Vector3(dx - 0.415 + i * 0.166, 1.02, hd - 0.13 + rng.randf_range(-0.004, 0.004))), 0.0, 0.01)
-	for y in [0.45, 1.6]: box("iron", Vector3(0.84, 0.055, 0.012), Transform3D(I, Vector3(dx - 0.05, y, hd - 0.095)), 0.0, 0.004)
-	box("iron", Vector3(0.03, 0.17, 0.045), Transform3D(I, Vector3(dx + 0.36, 1.03, hd - 0.075)), 0.0, 0.008); box("stone", Vector3(1.35, 0.2, 0.62), Transform3D(I, Vector3(dx, -0.02, hd + 0.33)), 0.05, 0.03)
+	for x in [-hw + 0.1, dx - 0.66, dx + 0.66, 0.12, hw - 0.1]: beam(Vector3(x, 0.68 if absf(x - dx) > 0.7 else 0.04, hd), Vector3(x, H, hd), 0.2, 0.18)
+	beam(Vector3(-hw, 0.78, hd), Vector3(dx - 0.72, 0.78, hd), 0.2, 0.18); beam(Vector3(dx + 0.72, 0.78, hd), Vector3(hw, 0.78, hd), 0.2, 0.18); beam(Vector3(-hw - 0.1, H - 0.05, hd), Vector3(hw + 0.1, H - 0.05, hd), 0.22, 0.2); beam(Vector3(dx - 0.80, 2.27, hd + 0.03), Vector3(dx + 0.80, 2.27, hd + 0.03), 0.20, 0.24); beam(Vector3(hw - 0.25, 0.9, hd), Vector3(hw - 0.98, H - 0.15, hd), 0.14, 0.15)
+	# doorway: jambs and head, a worn stone threshold, a broad step, and a dim passage behind the door
+	for e in [-1.0, 1.0]: box("timber", Vector3(0.07, 2.12, 0.26), Transform3D(I, Vector3(dx + e * 0.525, 1.12, hd - 0.11)), 0.006, 0.008)
+	box("timber", Vector3(1.12, 0.07, 0.26), Transform3D(I, Vector3(dx, 2.185, hd - 0.11)), 0.006, 0.008)
+	box("stone", Vector3(1.14, 0.24, 0.46), Transform3D(I, Vector3(dx, -0.04, hd - 0.06)), 0.02, 0.025)
+	box("stone", Vector3(1.70, 0.22, 0.62), Transform3D(I, Vector3(dx, -0.075, hd + 0.44)), 0.04, 0.035)
+	house.set_meta("door", Vector3(dx - 0.485, 0.095, hd - 0.13))
 	# window: frame, mullions, lit glass, shutters, sill
 	for s in [-1.0, 1.0]:
 		beam(Vector3(wx + s * 0.6, 0.98, hd + 0.01), Vector3(wx + s * 0.6, 1.98, hd + 0.01), 0.1, 0.16)
@@ -114,16 +118,38 @@ func cottage(house: Node3D, W: float, D: float, H: float, tint: Vector3, glass: 
 	box("glass", Vector3(1.2, 0.98, 0.01), Transform3D(I, Vector3(wx, 1.47, hd - 0.11)), 0.0, 0.001)
 	box("stone", Vector3(0.95, 5.6, 0.85), Transform3D(I, Vector3(hw - 0.9, 2.8, -0.75)), 0.07, 0.04); box("stone", Vector3(1.12, 0.2, 1.02), Transform3D(I, Vector3(hw - 0.9, 5.5, -0.75)), 0.05, 0.04)
 	# lantern by the door
-	var lp := Vector3(dx + 0.95, 1.86, hd + 0.3); beam(Vector3(lp.x, 2.12, hd), Vector3(lp.x, 2.12, hd + 0.42), 0.05, 0.05, Vector3.UP)
+	var lp := Vector3(dx + 1.02, 1.86, hd + 0.3); beam(Vector3(lp.x, 2.12, hd), Vector3(lp.x, 2.12, hd + 0.42), 0.05, 0.05, Vector3.UP)
 	for s in [Vector2(-1, -1), Vector2(1, -1), Vector2(-1, 1), Vector2(1, 1)]: box("iron", Vector3(0.012, 0.21, 0.012), Transform3D(I, lp + Vector3(s.x * 0.06, 0, s.y * 0.06)), 0.0, 0.002)
 	box("iron", Vector3(0.16, 0.02, 0.16), Transform3D(I, lp + Vector3(0, 0.11, 0)), 0.0, 0.005); box("iron", Vector3(0.15, 0.02, 0.15), Transform3D(I, lp - Vector3(0, 0.11, 0)), 0.0, 0.005); box("flame", Vector3(0.05, 0.1, 0.05), Transform3D(I, lp - Vector3(0, 0.03, 0)), 0.0, 0.02)
 	var m := mats(tint)
 	m["glass"] = glass
 	flush(house, m)
+	house.set_meta("leaf", door_leaf(house, house.get_meta("door"), m))
 	roof(house, W + 0.9, hd + 0.62, H - 0.42, H + 2.32 + (D - 4.6) * 0.35, m["thatch"], sd)
 	house.set_meta("lamp", lp)
 	house.set_meta("window", Vector3(wx, 1.4, hd + 0.5))
 	return dx
+
+
+## A plank door on its hinges, 0.97 by 2.05 m. It hangs from a node at the hinge, so it can swing.
+func door_leaf(parent: Node3D, at: Vector3, m: Dictionary) -> Node3D:
+	var root := Node3D.new(); root.position = at; parent.add_child(root)
+	var keep := boxes; boxes = {}; var I := Basis(); var x := 0.0; var ws := [0.20, 0.175, 0.215, 0.18, 0.20]
+	for w: float in ws:
+		box("door", Vector3(w - 0.005, 2.05, 0.048), Transform3D(I, Vector3(x + w * 0.5, 1.025, rng.randf_range(-0.002, 0.002))), 0.003, 0.007); x += w
+	for y in [0.30, 1.02, 1.76]: box("door", Vector3(0.90, 0.13, 0.034), Transform3D(I, Vector3(0.485, y, -0.041)), 0.004, 0.008)      # ledges on the inside
+	for y in [0.32, 1.74]:           # long strap hinges, narrowing to a point, nailed through
+		for i in 6: box("iron", Vector3(0.137, lerpf(0.062, 0.030, i / 5.0), 0.009), Transform3D(I, Vector3(0.045 + i * 0.132, y, 0.0285)), 0.0, 0.002)
+		box("iron", Vector3(0.05, 0.05, 0.009), Transform3D(Basis(Vector3.BACK, PI * 0.25), Vector3(0.795, y, 0.0285)), 0.0, 0.002)
+		box("iron", Vector3(0.030, 0.115, 0.030), Transform3D(I, Vector3(-0.012, y, 0.026)), 0.0, 0.008)
+		for i in 5: box("iron", Vector3(0.018, 0.018, 0.012), Transform3D(Basis(Vector3.BACK, 0.6), Vector3(0.06 + i * 0.165, y, 0.035)), 0.0, 0.004)
+	for y in [0.98, 1.10]:
+		for i in 5: box("iron", Vector3(0.014, 0.014, 0.008), Transform3D(Basis(Vector3.BACK, 0.4), Vector3(0.10 + i * 0.19, y - 0.02, 0.027)), 0.0, 0.003)
+	box("iron", Vector3(0.075, 0.19, 0.008), Transform3D(I, Vector3(0.885, 1.02, 0.028)), 0.0, 0.003); box("iron", Vector3(0.03, 0.03, 0.035), Transform3D(I, Vector3(0.885, 1.065, 0.042)), 0.0, 0.007)
+	var ring := MeshInstance3D.new(); var t := TorusMesh.new(); t.inner_radius = 0.034; t.outer_radius = 0.047; ring.mesh = t; ring.material_override = m["iron"]
+	ring.transform = Transform3D(Basis(Vector3.RIGHT, PI * 0.5 - 0.12), Vector3(0.885, 1.022, 0.053)); root.add_child(ring)
+	flush(root, m); boxes = keep
+	return root
 
 
 func roof(house: Node3D, L: float, run: float, eave: float, ridge: float, mat: Material, seed_v: int) -> void:

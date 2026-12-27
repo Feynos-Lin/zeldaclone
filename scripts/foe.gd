@@ -6,6 +6,7 @@ extends CharacterBody3D
 
 const B = preload("res://scripts/build.gd")
 const Person = preload("res://scripts/person.gd")
+const Motion = preload("res://scripts/motion.gd")
 const M = preload("res://scripts/moves.gd")
 const GRAVITY := 22.0
 
@@ -46,7 +47,8 @@ var pose := PackedFloat32Array()
 var from_pose := PackedFloat32Array()
 var fade := 1.0
 var fade_time := 0.15
-var phase := 0.0
+var gait                          # Motion
+var turn_v := 0.0
 var speed_now := 0.0
 var t := 0.0
 var knock := Vector3.ZERO
@@ -79,6 +81,8 @@ func _ready() -> void:
 	body = Person.new()
 	model.add_child(body)
 	body.setup(kind, body_detail(), [Color(1, 1, 1), Color(0.82, 0.86, 0.95), Color(1.0, 0.9, 0.78), Color(0.75, 0.75, 0.7)].pick_random())
+	gait = Motion.new(body)
+	gait.style = walk_style()
 	pose.resize(Person.N)
 	Person.stand(pose)
 	Person.set_pose(pose, stance)
@@ -517,7 +521,9 @@ func say(what: String, pitch: float = 1.0) -> void:
 # ------------------------------------------------------------------ animation
 
 func animate(delta: float, d: float) -> void:
-	model.rotation.y = lerp_angle(model.rotation.y, B.yaw_of(face), minf(1.0, 12.0 * delta))
+	var dy := wrapf(B.yaw_of(face) - model.rotation.y, -PI, PI)
+	turn_v += (dy * 100.0 - turn_v * 20.0) * minf(delta, 0.04)
+	model.rotation.y = wrapf(model.rotation.y + turn_v * delta, -PI, PI)
 	skip += 1
 	if d > 55.0 and skip % 6 != 0 or d > 28.0 and skip % 2 != 0:
 		fade = minf(1.0, fade + delta / fade_time)
@@ -536,6 +542,12 @@ func animate(delta: float, d: float) -> void:
 	fade = minf(1.0, fade + delta / fade_time)
 	var e := fade * fade * (3.0 - 2.0 * fade)
 	pose = Person.mix(from_pose, p, e) if fade < 1.0 else p
+	var mode := 2
+	if state in ["dying", "rise", "sleep", "held"] or not is_on_floor() and velocity.y < -2.0:
+		mode = 0
+	elif state in WALKING and gait.weight > 0.35:
+		mode = 1
+	gait.plant(pose, mode, delta, 0.36 if state in WALKING else 0.20)
 	if state != "dying" and d < 30.0:
 		var b := model.global_basis.orthonormalized()
 		var y := global_position.y
@@ -553,13 +565,19 @@ func after_pose() -> void:
 
 
 func pose_state(p: PackedFloat32Array, delta: float) -> void:
-	if state in ["idle", "wander", "chase", "circle"] and speed_now > 0.08:
+	if state in WALKING:
 		var v := model.global_basis.orthonormalized().inverse() * Vector3(velocity.x, 0, velocity.z) / size
-		phase = fposmod(phase + delta / Person.cycle_time(speed_now / size), 1.0)
-		body.gait(p, Vector2(v.x, -v.z), phase, smoothstep(2.2, 3.4, speed_now), 0.35)
-		p[Person.PR] += sin(phase * TAU) * 0.05       # lurching
-		p[Person.RFY] *= 0.55                         # one dragging foot
-		p[Person.RFP] += 0.12
+		gait.stand(p, 1.0 - gait.weight, delta)
+		gait.travel(p, Vector2(v.x, -v.z), delta, 0.35)
+
+
+const WALKING := ["idle", "wander", "chase", "circle"]
+
+
+## The dead walk like people who are badly hurt: dragging a leg, stiff and aching, or limping.
+func walk_style() -> Dictionary:
+	var s: String = ["drag", "limp", "hurt"].pick_random()
+	return {"slow": s, "mid": "jog", "fast": "run", "lean": 0.7, "still": 2.2}
 
 
 func _keys(p: PackedFloat32Array) -> PackedFloat32Array:

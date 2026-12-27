@@ -3,6 +3,7 @@ extends StaticBody3D
 
 const B = preload("res://scripts/build.gd")
 const Person = preload("res://scripts/person.gd")
+const Motion = preload("res://scripts/motion.gd")
 const Carpentry = preload("res://scripts/carpentry.gd")
 
 var main
@@ -13,6 +14,7 @@ var is_sign := false
 var in_bed := false
 var model: Node3D
 var body = null
+var gait = null                  # Motion
 var base_yaw := 0.0
 var t := 0.0
 var talk_t := 0.0
@@ -45,6 +47,7 @@ func _ready() -> void:
 	body = Person.new()
 	model.add_child(body)
 	body.setup(who, Person.detail)
+	gait = Motion.new(body)
 	if who == "guard":
 		hand0 = body.rest_hand("L")
 		body.fixed_hand["L"] = true
@@ -99,7 +102,7 @@ func _process(delta: float) -> void:
 	var want := base_yaw
 	if talking:
 		want = B.yaw_of(Vector3(to.x, 0, to.z))
-	model.rotation.y = lerp_angle(model.rotation.y, want, 3.5 * delta)
+	model.rotation.y = rotate_toward(model.rotation.y, want, delta * minf(2.6, absf(angle_difference(model.rotation.y, want)) * 3.5 + 0.15))
 	# eyes and head follow the hero when he's near
 	var aim := 0.0
 	if d < 6.0:
@@ -110,10 +113,7 @@ func _process(delta: float) -> void:
 	var q := PackedFloat32Array()
 	q.resize(Person.N)
 	Person.stand(q)
-	var sway := sin(t * 0.55)
-	Person.set_pose(q, {"px": sway * 0.018, "pr": sway * 0.018, "sr": -sway * 0.025, "pw": sin(t * 0.31) * 0.03, "sp": 0.02 + sin(t * 1.6) * 0.010,
-		"hw": look + sin(t * 0.37) * 0.10 * (1.0 - absf(look)), "hp": sin(t * 0.6) * 0.03, "hr": sin(t * 0.41) * 0.04, "lfx": -0.03, "rfx": 0.03, "lfw": -0.12, "rfw": 0.14,
-		"ry": -0.495 + sin(t * 1.6) * 0.003, "ly": -0.495 + sin(t * 1.6) * 0.003, "jaw": mouth})
+	Person.set_pose(q, {"sp": 0.02, "hw": look + sin(t * 0.37) * 0.08 * (1.0 - absf(look)), "hp": sin(t * 0.6) * 0.03, "lfx": -0.03, "rfx": 0.03, "lfw": -0.12, "rfw": 0.14, "ry": -0.495, "ly": -0.495, "jaw": mouth})
 	var g := talk_amt * (0.5 + 0.5 * sin(talk_t * 1.7 - 1.3))
 	var g2 := talk_amt * maxf(0.0, sin(talk_t * 1.1 + 0.6))
 	match who:
@@ -142,6 +142,9 @@ func _process(delta: float) -> void:
 			q[Person.LFZ] += 0.10
 			q[Person.LFW] -= 0.25
 			Person.set_pose(q, {"lx": -0.13, "ly": -0.36, "lz": 0.02, "el": 0.9, "gl": 0.8, "rx": lerpf(0.10, 0.12, g), "ry": lerpf(-0.49, -0.24, g), "rz": lerpf(0.05, 0.34, g)})
+	if who != "guard":
+		gait.stand(q, {"child": 1.5, "lady": 0.8}.get(who, 1.0), delta)
+		gait.plant(q, 2, delta, 0.34)
 	var bl := 0.45 if fposmod(t, 3.7) < 0.11 else 0.0
 	body.extra["orbicularis03.L"] = Quaternion(Vector3.RIGHT, bl)
 	body.extra["orbicularis03.R"] = Quaternion(Vector3.RIGHT, bl)

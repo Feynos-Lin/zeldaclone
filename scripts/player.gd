@@ -8,13 +8,14 @@ extends CharacterBody3D
 const B = preload("res://scripts/build.gd")
 const Person = preload("res://scripts/person.gd")
 const M = preload("res://scripts/moves.gd")
+const Motion = preload("res://scripts/motion.gd")
 const ArrowScript = preload("res://scripts/arrow.gd")
 const BombScript = preload("res://scripts/bomb.gd")
 const SWORD_MESH := "res://assets/items/sword_mesh.res"
 const BOW_MESH := "res://assets/items/bow_mesh.res"
 
 const JOG := 3.7
-const SPRINT := 5.9
+const SPRINT := 5.6
 const GRAVITY := 22.0
 const JUMP_SPEED := 5.4
 const PERFECT := 0.20            # seconds after raising the shield that count as a perfect guard
@@ -86,7 +87,9 @@ var dodge_held := 0.0
 var was_on_floor := true
 var air_time := 0.0
 var land_dip := 0.0
-var phase := 0.0
+var gait                          # Motion
+var turn_v := 0.0
+var pose_v := PackedFloat32Array()
 var speed_now := 0.0
 var step_sound := 0
 var pose := PackedFloat32Array()
@@ -116,6 +119,7 @@ func _ready() -> void:
 	body = Person.new()
 	model.add_child(body)
 	body.setup("hero")
+	gait = Motion.new(body)
 	pose.resize(Person.N)
 	Person.stand(pose)
 	from_pose = pose.duplicate()
@@ -131,6 +135,7 @@ func rebuild_body() -> void:
 	body = Person.new()
 	model.add_child(body)
 	body.setup("hero")
+	gait = Motion.new(body)
 
 
 func recompute() -> void:
@@ -493,13 +498,16 @@ func state_move(dir: Vector3, frozen: bool, delta: float) -> void:
 	elif shielding:
 		top = 1.9
 	elif locked:
-		top = 3.0
+		top = 2.9
 	if parry_time > 0.0:
 		top *= 0.3
 	if held_bomb != null:
 		top = minf(top, 3.0)
+	if locked and not sprinting and dir.dot(facing) < -0.3:
+		top = minf(top, 2.1)       # nobody runs backwards
 	var want := dir * top
-	var acc := 22.0 if is_on_floor() else 6.0
+	# it takes a step or two to get going and to pull up
+	var acc := (15.0 if want.length() > 0.1 else 17.0) if is_on_floor() else 6.0
 	velocity.x = move_toward(velocity.x, want.x, acc * delta)
 	velocity.z = move_toward(velocity.z, want.z, acc * delta)
 	if locked and not sprinting:
@@ -952,7 +960,7 @@ func drop_bomb() -> void:
 
 func animate(delta: float) -> void:
 	var yaw := B.yaw_of(facing)
-	model.rotation.y = lerp_angle(model.rotation.y, yaw, minf(1.0, 18.0 * delta))
+	turn_model(yaw, delta)
 	breath += delta * (1.0 + (1.0 - stamina / max_stamina) * 1.6)
 	var p := PackedFloat32Array()
 	p.resize(Person.N)
@@ -968,15 +976,15 @@ func animate(delta: float) -> void:
 			Person.set_pose(p, M.CARRY)
 			if fight and not sprinting:
 				p = Person.mix(p, _posed(p, M.STANCE), clampf(main.danger if not has_target() else 1.0, 0.0, 1.0) * (1.0 - run * 0.55))
-			if speed_now > 0.15 and is_on_floor():
-				var before := phase
-				phase = fposmod(phase + delta / Person.cycle_time(speed_now), 1.0)
-				var w := clampf(speed_now / 0.8, 0.0, 1.0)
-				for i in range(Person.LFX, Person.RFW + 1):
-					p[i] *= 1.0 - w
-				p[Person.PW] *= 1.0 - w * 0.7
-				body.gait(p, local.normalized() * speed_now, phase, run, 0.25 if fight and not sprinting else 0.8)
-				if (before < 0.02) != (phase < 0.02) and phase < 0.5 or before < 0.5 and phase >= 0.5:
+			var loose := 1.0 - (0.85 if fight and not sprinting else 0.0) * (1.0 - run * 0.35)
+			if is_on_floor() or air_time < 0.1:
+				gait.stand(p, (1.0 - gait.weight) * (0.35 if fight else 1.0), delta)
+				gait.travel(p, local.normalized() * speed_now, delta, loose, clampf((speed_now - 4.0) / 1.2, 0.0, 1.0))
+				if loose > 0.0:                      # the sword arm carries weight, so it swings less
+					p[Person.RZ] = lerpf(p[Person.RZ], 0.10, 0.30 * loose * gait.weight)
+					var sw_: float = p[Person.RZ] - 0.10
+					p[Person.BY] += sw_ * 0.9 * loose
+				if gait.landed > 0:
 					main.sfx.play_at("step", global_position, randf_range(0.85, 1.15))
 			shield_amt = move_toward(shield_amt, 1.0 if shielding else 0.0, delta * 11.0)
 			if shield_amt > 0.0:
@@ -1050,11 +1058,37 @@ func animate(delta: float) -> void:
 		p[Person.SP] += land_dip * 1.2
 	fade = minf(1.0, fade + delta / fade_time)
 	var e := fade * fade * (3.0 - 2.0 * fade)
-	pose = Person.mix(from_pose, p, e) if fade < 1.0 else p
+	var before := pose
+	if fade < 1.0:
+		if pose_v.size() == from_pose.size():     # whatever was moving keeps moving for a moment as it blends away
+			for i in from_pose.size():
+				from_pose[i] += pose_v[i] * delta
+				pose_v[i] *= exp(-12.0 * delta)
+		pose = Person.mix(from_pose, p, e)
+	else:
+		pose = p
+		if before.size() == pose.size():
+			pose_v.resize(pose.size())
+			for i in pose.size():
+				pose_v[i] = clampf((pose[i] - before[i]) / maxf(delta, 0.004), -5.0, 5.0)
+	var mode := 2
+	if state in ["roll", "dead", "rest", "step"] or not is_on_floor() and air_time > 0.08:
+		mode = 0
+	elif state in ["move", "drink", "aim", "throw"] and gait.weight > 0.35:
+		mode = 1
+	gait.plant(pose, mode, delta, 0.27 if state in ["move", "drink", "aim", "throw", "rest"] else 0.17)
 	feet_on_ground()
 	body.extra["orbicularis03.L"] = Quaternion(Vector3.RIGHT, _blink())
 	body.extra["orbicularis03.R"] = Quaternion(Vector3.RIGHT, _blink())
 	body.apply(pose)
+
+
+## Turns the body with some weight behind it: speeds up into the turn and settles out of it.
+func turn_model(yaw: float, delta: float) -> void:
+	var stiff := 15.0 if state in ["move", "drink", "aim", "throw"] else 24.0
+	var d := wrapf(yaw - model.rotation.y, -PI, PI)
+	turn_v += (d * stiff * stiff - turn_v * 2.0 * stiff) * minf(delta, 0.03)
+	model.rotation.y = wrapf(model.rotation.y + turn_v * delta, -PI, PI)
 
 
 func _blink() -> float:

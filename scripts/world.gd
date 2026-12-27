@@ -614,7 +614,18 @@ func build_cottage(p: Vector3, w: float, d: float, h: float, tint: Vector3, sd: 
 	root.add_child(body)
 	add_box(body, Vector3(w + 0.1, 6.0, d + 0.1), Transform3D(Basis(), Vector3(0, 3.0, 0)))
 	house_boxes.append([p, Vector2(w * 0.5, d * 0.5), root.rotation.y])
-	main.doors.append({"pos": root.transform * Vector3(dx, 0, d * 0.5 + 0.55), "out": root.basis.z.normalized(), "plaster": Color(0.86, 0.80, 0.68)})
+	main.doors.append({"pos": root.transform * Vector3(dx, 0, d * 0.5 + 0.55), "out": root.basis.z.normalized(), "plaster": Color(0.86, 0.80, 0.68), "leaf": root.get_meta("leaf")})
+	# what you glimpse as it opens: a dim passage lit by the hearth
+	var hall := StandardMaterial3D.new()
+	hall.albedo_color = Color(0.05, 0.035, 0.025)
+	hall.emission_enabled = true
+	hall.emission = Color(0.20, 0.085, 0.03)
+	hall.emission_energy_multiplier = 0.5
+	B.mesh(root, B.box_mesh(Vector3(1.3, 2.3, 0.05)), Vector3(dx, 1.15, d * 0.5 - 1.15), hall)
+	for e in [-1.0, 1.0]:
+		B.mesh(root, B.box_mesh(Vector3(0.05, 2.3, 1.0)), Vector3(dx + e * 0.60, 1.15, d * 0.5 - 0.72), hall)
+	B.mesh(root, B.box_mesh(Vector3(1.3, 0.05, 1.0)), Vector3(dx, 2.28, d * 0.5 - 0.72), hall)
+	B.mesh(root, B.box_mesh(Vector3(1.3, 0.05, 1.0)), Vector3(dx, 0.06, d * 0.5 - 0.72), hall)
 	lamp(root.transform * ((root.get_meta("lamp") as Vector3) + Vector3(0, 0, 0.06)), 1.7, 5.0, 0.06, not light_build)
 	lamp(root.transform * (root.get_meta("window") as Vector3), 0.9, 4.0, 0.03)
 

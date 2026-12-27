@@ -8,6 +8,7 @@ A push to `main` builds and publishes a release (`.github/workflows/build.yml`).
 - `main.gd` day cycle and light (`SKY_KEYS`), where the dead wait (`LAIRS`), waystones (`STONES`), ash, saving (`user://save.cfg`), dialog, quests, boss reward
 - `world.gd` terrain, forest, grass, village, ward-stones, cave; `nature.gd` trees, ferns, rocks; `carpentry.gd` bevelled timber, cottages, barrels; `interiors.gd` rooms; `arena.gd` the boss's hall; `build.gd` shared helpers
 - `person.gd` loads a 163-bone character and poses it (IK for hands and feet); `moves.gd` holds every pose and attack as keyframes with hit and cancel windows
+- `motion.gd` walking, running, stopping and standing: blends motion-captured strides (`assets/motion/motion.json`, made by `tools/motion/make_motion.py` from the CMU library) by speed and direction, then locks feet to the ground; `hair.gd` + `hair.gdshader` swinging hair
 - `player.gd` the hero's combat; `foe.gd` the dead; `warden.gd` the boss; `npc.gd` villagers; `animal.gd`
 - `graphics.gd` quality levels and resolutions; `controls.gd` keyboard, pads and the remap wizard; `touch_controls.gd`
 

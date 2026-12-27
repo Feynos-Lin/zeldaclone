@@ -67,6 +67,12 @@ If a controller isn't recognized or its buttons come out wrong, open the pause m
 - Old Brannoc wants the dead thinned out.
 - Dorran needs bone shards to sharpen your sword.
 
+## Credits
+
+Walking, running and standing are real people's movements. The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217.
+
+Body shapes come from MakeHuman (CC0).
+
 ## Project layout
 
 See `CLAUDE.md`.

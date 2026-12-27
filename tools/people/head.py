@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 from outfit import *
 import ctypes, cv2
-L=ctypes.CDLL(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)),'ras.so')); fp=lambda a:a.ctypes.data_as(ctypes.c_void_p)
+L=ctypes.CDLL('/home/claude/people/ras.so'); fp=lambda a:a.ctypes.data_as(ctypes.c_void_p)
 def C(*c): c=np.array(c,float); return np.where(c>.04045,((c+.055)/1.055)**2.4,c/12.92).astype(np.float32)   # sRGB -> linear
 SKIN=dict(hero=dict(base=C(.80,.60,.49),red=.55,age=.0,freck=.35,stub=0.,brow=C(.27,.165,.09),iris=C(.23,.13,.065)),
           guard=dict(base=C(.74,.54,.44),red=.9,age=1.,freck=.5,stub=.85,brow=C(.46,.43,.40),iris=C(.36,.24,.13)),
@@ -93,7 +93,7 @@ def eyetex(n,S=1024):
         while R>.75: p=[int((.5+.5*R/np.pi*np.cos(t))*S),int((.5-.5*R/np.pi*np.sin(t))*S)]; R-=.05; t+=r.normal(0,.05); cv2.line(vein,p,[int((.5+.5*R/np.pi*np.cos(t))*S),int((.5-.5*R/np.pi*np.sin(t))*S)],float(.6*(R-.65)),1,cv2.LINE_AA)
     sw=sw*(1-vein[...,None]*np.array([.15,.75,.7])); e=np.clip((q-.95)/.10,0,1)[...,None]; o=col*(1-e)+sw*e; o=np.clip(o,0,1)**(1/2.2); cv2.imwrite(f'out/{n}_eye_a.png',(o[...,::-1]*255).astype(np.uint8))
 # ------------------------------------------------------------------ hair
-HAIRC=dict(hero=C(.52,.345,.205),lady=C(.70,.69,.67),child=C(.44,.29,.175),guard=C(.45,.44,.42),dorran=C(.13,.095,.07),hobb=C(.74,.72,.68),tamsin=C(.55,.24,.11),wenna=C(.42,.26,.16),dead1=C(.24,.22,.19),dead2=C(.3,.29,.27),dead3=C(.33,.31,.27),warden=C(.3,.29,.27))
+HAIRC=dict(hero=C(.50,.305,.165),lady=C(.70,.69,.67),child=C(.44,.29,.175),guard=C(.45,.44,.42),dorran=C(.13,.095,.07),hobb=C(.74,.72,.68),tamsin=C(.55,.24,.11),wenna=C(.42,.26,.16),dead1=C(.24,.22,.19),dead2=C(.3,.29,.27),dead3=C(.33,.31,.27),warden=C(.3,.29,.27))
 LITE=False
 def scalp(P,p):
     """signed 'inside the hairline' distance for points p"""
@@ -120,14 +120,29 @@ def tidy(X,it=1):
     return X
 def hair(P,n=24000):
     if P.n not in('hero','lady','child'): return hair2(P)
-    if LITE: n=int(n*.13)
+    if LITE: n=int(n*(.21 if P.n=='hero' else .13))
     s=Scalp(P); r=np.random.default_rng(5); k=P.H/1.74 if P.n!='child' else .92; X,N=s.roots(n); _,az=scalp(P,X); top=np.clip((X[:,1]-s.c[1]-.035)/.05,0,1); K=8; t=np.linspace(0,1,K)[None,:,None]
-    if P.n=='hero':
-        nc=330; Cn,Cnn=s.roots(nc,seed=9); _,ca=scalp(P,Cn); ct=np.clip((Cn[:,1]-s.c[1]-.03)/.05,0,1); fw=np.clip((62-ca)/30,0,1); bk=np.clip((ca-105)/40,0,1); sx=np.sign(Cn[:,0])
-        D=Cnn*(.55+.35*ct)[:,None]; D+=np.stack([.42*fw+.25*sx*(1-fw)*(1-ct),(.62*ct*(1-.45*fw)-.55*(1-ct)*(1-fw*.3)-.25*bk),.62*fw*(1-.2*ct)-.62*bk-.25*(1-fw)*(1-bk)],1); D+=r.normal(0,.27,D.shape); D/=np.linalg.norm(D,axis=1,keepdims=True); LL=(.046+.034*ct-.014*bk+.016*fw)*r.uniform(.72,1.28,nc)
-        tr=cKDTree(Cn); d,j=tr.query(X,k=3); pick=np.where(r.random(len(X))<.86,0,r.integers(0,3,len(X))); j=j[np.arange(len(X)),pick]; l=LL[j]*r.uniform(.78,1.06,len(X)); droop=r.uniform(.22,.55,nc)[j]
-        own=X[:,None]+(N*.45+D[j]*.75)[:,None]*l[:,None,None]*t; cl=Cn[j][:,None]+D[j][:,None]*LL[j][:,None,None]*t*1.02; w=(t**1.15)*.93; Z=own*(1-w)+cl*w; Z[...,1]-=(l*droop)[:,None]*t[...,0]**2; Z+=r.normal(0,.0011,(len(X),1,3))*t; bend=np.cross(D,r.normal(size=D.shape)); bend/=np.linalg.norm(bend,axis=1,keepdims=True); Z+=bend[j][:,None]*(l*.13)[:,None,None]*np.sin(t*np.pi); lay=(.0015+.006*t[...,0]*(.4+r.random((len(X),1)))); Z,O=s.lift(Z,lay); Z=tidy(Z,1)
-        wd=np.interp(t[...,0],[0,.6,1],[.00095,.00085,.00018])*r.uniform(.75,1.25,(len(X),1)); return ribbons(Z,wd,O,2,.6)
+    if P.n=='hero':      # thick, layered, lying down: swept across the brow, locks before the ears, down to the nape
+        K=14; t=np.linspace(0,1,K); nc=300; f=P.fine(); bt=P.piece('body'); bn=bt.normals(); bv=np.concatenate([bt.v,f.v]); nn=np.concatenate([bn,f.nr]); tr=cKDTree(bv); e0=eye(P,'l')[0]; ey=s.ear.data.mean(0); topy=s.m.v[:,1].max(); crown=s.surf(np.array([[-.010,topy,s.c[2]-.038]]),.0)[0][0]
+        Cn,_=s.roots(nc,seed=9); _,j2=cKDTree(Cn).query(X,k=3); j=j2[np.arange(n),np.where(r.random(n)<.9,0,r.integers(0,3,n))]
+        def length(q):
+            _,a=scalp(P,q); up=np.clip((q[:,1]-(e0[1]+.052*k))/(.045*k),0,1); return k*(np.interp(a,[0,35,58,72,88,110,140,180],[.086,.090,.094,.080,.060,.058,.052,.044])*(1-up)+np.interp(a,[0,50,90,180],[.108,.108,.100,.104])*up)
+        def trace(p,l,h1,cv):
+            q=s.surf(p,.0008)[0]; o=[q]; ns=[s.nrm(p)]; _,a0=scalp(P,p); fr=np.clip((66-a0)/22,0,1)[:,None]; bk_=np.clip((a0-100)/35,0,1)[:,None]; sx=np.sign(p[:,0]+1e-6)[:,None]; low=np.clip((ey[1]+.025*k-p[:,1])/(.05*k),0,1)[:,None]
+            for i in range(1,K):
+                u=i/(K-1); st=(l/(K-1))[:,None]; rad=q-crown; rad=rad/(np.linalg.norm(rad,axis=1,keepdims=True)+1e-6); g=np.array([[0,-1.,0]]); hi=np.clip((q[:,1]-ey[1]-.012*k)/(.075*k),0,1)[:,None]
+                sweep=np.concatenate([.95+0*sx,-.12-.75*u+0*sx,.55-.55*u+0*sx],1)            # fringe: forward off the parting, then over to his left and down
+                side=np.concatenate([sx*.18,-1+0*sx,(.16-.22*np.clip((a0-70)/30,0,1))[:,None]],1); rear=np.concatenate([.10*sx,-1+0*sx,-.10-.55*np.clip(u-.62,0,1)*2.2+0*sx],1)
+                fall=side*(1-bk_)+rear*bk_; d=(rad*.75+g*.35)*hi+fall*(1-hi); d=d*(1-fr)+(sweep*(.55+.45*hi)+fall*.35*(1-hi))*fr
+                d=d+np.stack([cv[:,0]*np.sin(u*3.2+cv[:,1]*3),0*cv[:,0],cv[:,1]*np.cos(u*2.7+cv[:,0]*3)],1)*.26; nr=ns[-1]; d=d-nr*np.minimum((d*nr).sum(1,keepdims=True),0); d/=np.linalg.norm(d,axis=1,keepdims=True)+1e-9; q=q+d*st
+                dd,jj=tr.query(q,k=3); w=1/(dd+1e-4); w/=w.sum(1,keepdims=True); b=(bv[jj]*w[...,None]).sum(1); m=(nn[jj]*w[...,None]).sum(1); m/=np.linalg.norm(m,axis=1,keepdims=True)+1e-9; gg=((q-b)*m).sum(1)
+                h=k*(np.sin(np.pi*min(u*1.15,1)**.7*.62)*(.007+.017*h1)*(.55+.45*hi[:,0]+.25*fr[:,0])*(1-.45*low[:,0])+.0015); k_=gg<h; q[k_]+=m[k_]*(h-gg)[k_][:,None]; far=gg>h+.004; q[far]-=m[far]*((gg-h-.004)*.30*hi[:,0])[far][:,None]; near=np.clip(1-(gg-h)/.03,0,1)[:,None]; o.append(q.copy()); ns.append(m*near+nr*(1-near))
+            return np.stack(o,1),np.stack(ns,1)
+        lc=length(Cn)*r.uniform(.80,1.16,nc); hc=r.random(nc); cw=r.normal(0,.55,(nc,2)); CC,_=trace(Cn,lc,hc,cw); h1=np.clip(hc[j]*.65+r.random(n)*.35,0,1); Z,O=trace(X,lc[j]*r.uniform(.72,1.03,n),h1,cw[j]+r.normal(0,.10,(n,2)))
+        w=(t**1.25*.86)[None,:,None]; Z=Z*(1-w)+CC[j]*w; Z+=r.normal(0,.0011,(n,1,3))*t[None,:,None]; loose=r.random(n)<.05; Z[loose]+=(r.normal(0,.010,(n,1,3))*t[None,:,None]**1.4)[loose]
+        # keep it out of his eyes: a strand that would cross them is cut shorter
+        x=Z[...,0]; bad=(np.abs(x)<.052*k)&(Z[...,1]<e0[1]+(.016*k)+np.clip(.020*k-np.abs(x)*.35,0,1))&(Z[...,2]>e0[2]-.03*k); first=np.where(bad.any(1),bad.argmax(1),K).astype(float); fr_=np.clip((first-1)/(K-1),.15,1)*np.where(bad.any(1),r.uniform(.86,1,n),1); ti=t[None]*fr_[:,None]*(K-1); i0=np.minimum(ti.astype(int),K-2); fz=(ti-i0)[...,None]; ar=np.arange(n)[:,None]; Z=Z[ar,i0]*(1-fz)+Z[ar,i0+1]*fz; O=O[ar,i0]
+        Z=tidy(Z,5); O=O/(np.linalg.norm(O,axis=2,keepdims=True)+1e-9); wd=np.interp(t,[0,.6,1],[.00095,.00085,.00018])[None]*r.uniform(.75,1.25,(n,1)); return ribbons(Z,wd,O,2,.42)
     if P.n=='child':
         crown=s.surf(np.array([[.012,s.m.v[:,1].max(),s.c[2]-.035]]),.0)[0][0]; nc=420; Cn,_=s.roots(nc,seed=4); _,j=cKDTree(Cn).query(X); K=9; _,ca=scalp(P,Cn); LL=np.interp(ca,[0,30,55,90,180],[.036,.037,.040,.036,.026])*r.uniform(.8,1.12,nc)
         def flow(p):

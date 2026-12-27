@@ -393,8 +393,18 @@ func _physics_process(delta: float) -> void:
 			go_outside()
 
 
+## Doors open inwards, quick at first and slowing against the hinge.
+func swing(leaf: Node3D, to: float, time: float, wait := 0.0) -> void:
+	var tw := create_tween()
+	tw.tween_interval(maxf(wait, 0.001))
+	tw.tween_property(leaf, "rotation:y", to, time).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT if to > 0.1 else Tween.EASE_IN)
+
+
 func go_inside(i: int) -> void:
 	var o: Vector3 = rooms[i].origin
+	main.transition_active = true
+	swing(main.doors[i].leaf, 1.45, 0.55)
+	await get_tree().create_timer(0.34).timeout
 	await transition(o + Vector3(0, 0.05, D * 0.5 - 1.3), Vector3(0, 0, -1), func(): inside = i)
 	main.music.indoors = true
 
@@ -402,7 +412,10 @@ func go_inside(i: int) -> void:
 func go_outside() -> void:
 	var dd: Dictionary = main.doors[rooms[inside].door]
 	main.music.indoors = false
-	await transition(dd.pos + (dd.out as Vector3) * 1.0 + Vector3(0, 0.05, 0), dd.out, func(): inside = -1)
+	await transition(dd.pos + (dd.out as Vector3) * 1.0 + Vector3(0, 0.05, 0), dd.out, func():
+		inside = -1
+		(dd.leaf as Node3D).rotation.y = 1.45
+		swing(dd.leaf, 0.0, 0.8, 0.35))
 
 
 func transition(pos: Vector3, face: Vector3, between := Callable()) -> void:

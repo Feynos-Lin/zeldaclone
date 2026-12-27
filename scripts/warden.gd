@@ -261,3 +261,7 @@ func _keys(p: PackedFloat32Array) -> PackedFloat32Array:
 
 func after_pose() -> void:
 	bell.global_transform = body.grip_xform("R")
+
+
+func walk_style() -> Dictionary:      # heavy, upright, sure of himself
+	return {"slow": "stern", "mid": "stern", "fast": "stern", "lean": 0.8, "still": 1.2}

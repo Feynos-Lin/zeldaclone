@@ -6,11 +6,15 @@ extends Node3D
 ## x to their right, y up, z forward, angles in radians (pitch forward, yaw right, roll right).
 
 enum { PX, PY, PZ, PP, PW, PR, SP, SW, SR, HP, HW, HR, RX, RY, RZ, BX, BY, BZ, LX, LY, LZ, ER, EL,
-	LFX, LFY, LFZ, LFP, LFW, RFX, RFY, RFZ, RFP, RFW, GR, GL, JAW, LBX, LBY, LBZ, TWO, TK, TY, TZ, N }
+	LFX, LFY, LFZ, LFP, LFW, RFX, RFY, RFZ, RFP, RFW, GR, GL, JAW, LBX, LBY, LBZ, TWO, TK, TY, TZ,
+	QRX, QRY, QRZ, QLX, QLY, QLZ, N }       # Q: which way each elbow points (0 = work it out)
 const KEYS := {"px": PX, "py": PY, "pz": PZ, "pp": PP, "pw": PW, "pr": PR, "sp": SP, "sw": SW, "sr": SR, "hp": HP, "hw": HW, "hr": HR,
 	"rx": RX, "ry": RY, "rz": RZ, "bx": BX, "by": BY, "bz": BZ, "lx": LX, "ly": LY, "lz": LZ, "er": ER, "el": EL,
 	"lfx": LFX, "lfy": LFY, "lfz": LFZ, "lfp": LFP, "lfw": LFW, "rfx": RFX, "rfy": RFY, "rfz": RFZ, "rfp": RFP, "rfw": RFW, "gr": GR, "gl": GL, "jaw": JAW,
 	"lbx": LBX, "lby": LBY, "lbz": LBZ, "two": TWO, "tk": TK, "ty": TY, "tz": TZ}
+
+const HAIR := {     # how much of the swing the tips take, and about how long it is
+	"hero": [1.0, 0.10], "child": [0.45, 0.04], "dorran": [0.3, 0.035], "hobb": [0.25, 0.03], "tamsin": [0.9, 0.36], "wenna": [0.12, 0.3], "dead1": [1.1, 0.2], "dead3": [1.2, 0.3]}
 
 static var _scenes := {}
 static var _mats := {}
@@ -30,6 +34,8 @@ var par := {}
 var hand := {}                # per side: grip axis, finger direction, palm normal, palm centre (rest, character space)
 var curl := []                # [bone index, rest local rotation, local axis, amount]
 var grip_now := Vector2(-1, -1)
+var toe_now := {}
+var hair = null               # swinging hair, for those who have enough of it
 var extra := {}               # bone -> Quaternion in character space, applied last (stamping spear, blinking)
 var fixed_hand := {}           # side -> true: hand keeps its modelled angle (the guard's spear)
 var arm_pole := {}             # side -> elbow direction in model space
@@ -72,6 +78,16 @@ func setup(n: String, d: int = -1, tint: Color = Color.WHITE) -> void:
 	pose.resize(N)
 	stand(pose)
 	apply(pose)
+	var h: Array = HAIR.get(n, [])
+	if not h.is_empty():
+		hair = load("res://scripts/hair.gd").new(self, h[0], h[1])
+
+
+func _process(delta: float) -> void:
+	if hair and is_visible_in_tree():
+		var cam := get_viewport().get_camera_3d()
+		if cam and cam.global_position.distance_to(global_position) < 22.0:
+			hair.update(delta)
 
 
 # ------------------------------------------------------------------ materials
@@ -84,7 +100,7 @@ static func material_for(kind: String, n: String, d: int, tint: Color) -> Materi
 	if _kinds.is_empty():
 		_kinds = JSON.parse_string(FileAccess.get_file_as_string("res://assets/people/materials.json"))
 	var key := "%s|%s|%d|%s" % [kind, n if kind in ["skin", "eye", "hair", "brow", "beard", "lash"] else "", d, tint.to_html()]
-	var own := n.begins_with("dead") or n == "warden" or n == "hero"   # these flash and burn, so they need their own copies
+	var own := n.begins_with("dead") or n == "warden" or n == "hero" or kind == "hair"   # these flash and burn, so they need their own copies
 	if not own and _mats.has(key):
 		return _mats[key]
 	var dir := "res://assets/people/%s/" % ("full" if d > 0 and ResourceLoader.exists("res://assets/people/full/%s_skin_a.jpg" % n) else "lite")
@@ -223,7 +239,24 @@ static func mix(a: PackedFloat32Array, b: PackedFloat32Array, t: float) -> Packe
 
 
 ## Keyframes: [[time, {values}], ...]. Values carry over from key to key; motion eases through each one.
-static func sample(keys: Array, base: PackedFloat32Array, t: float) -> PackedFloat32Array:
+## Hips lead, the chest follows, then the arm, and the blade whips through last.
+static func sample(keys: Array, base: PackedFloat32Array, t: float, chain := 1.0) -> PackedFloat32Array:
+	var o := _sample(keys, base, t)
+	if chain <= 0.0 or t <= 0.0:
+		return o
+	var a := _sample(keys, base, t + 0.045 * chain)
+	for i in [PX, PZ, PP, PW, PR]:
+		o[i] = a[i]
+	a = _sample(keys, base, t + 0.022 * chain)
+	for i in [SP, SW, SR, HW]:
+		o[i] = a[i]
+	a = _sample(keys, base, maxf(t - 0.014 * chain, 0.0))
+	for i in [BX, BY, BZ]:
+		o[i] = a[i]
+	return o
+
+
+static func _sample(keys: Array, base: PackedFloat32Array, t: float) -> PackedFloat32Array:
 	var full := []
 	var cur := base.duplicate()
 	for key in keys:
@@ -254,64 +287,6 @@ static func sample(keys: Array, base: PackedFloat32Array, t: float) -> PackedFlo
 				o[q] = (2.0 * u3 - 3.0 * u2 + 1.0) * a[q] + (u3 - 2.0 * u2 + u) * m0 + (3.0 * u2 - 2.0 * u3) * b[q] + (u3 - u2) * m1
 			return o
 	return full[-1]
-
-
-## Walking and running in any direction. `v` is speed in m/s in the person's own directions
-## (x right, y forward), `phase` runs 0..1 per full cycle of both feet.
-func gait(p: PackedFloat32Array, v: Vector2, phase: float, run: float, arms: float = 1.0) -> void:
-	var spd := v.length()
-	if spd < 0.05:
-		return
-	var dir := v / spd
-	var amt := clampf(spd / 0.7, 0.0, 1.0)
-	var T := cycle_time(spd)
-	var st := lerpf(0.62, 0.36, run)            # share of the cycle each foot is on the ground
-	var S := spd * T * st                        # ground covered while it is
-	for s in 2:                                  # 0 left, 1 right
-		var u := fposmod(phase + 0.5 * s, 1.0)
-		var along: float
-		var lift := 0.0
-		var pitch := 0.0
-		if u < st:
-			var q := u / st
-			along = lerpf(0.5, -0.5, q) * S
-			pitch = lerpf(-0.30, 0.0, minf(q * 6.0, 1.0)) * (1.0 - run * 0.8) + maxf(0.0, q - 0.68) / 0.32 * lerpf(0.55, 0.85, run)
-			lift = maxf(0.0, q - 0.68) / 0.32 * lerpf(0.055, 0.09, run)
-		else:
-			var q := (u - st) / (1.0 - st)
-			var e := q * q * (3.0 - 2.0 * q)
-			along = lerpf(-0.5, 0.5, e) * S
-			lift = sin(PI * pow(q, 0.85)) * lerpf(0.07, 0.26, run) + (1.0 - q) * lerpf(0.055, 0.09, run)
-			pitch = lerpf(lerpf(0.55, 1.25, run), -0.30 * (1.0 - run * 0.8), clampf(q * 1.25, 0.0, 1.0)) + sin(q * PI) * run * 0.35
-		var bx := RFX if s == 1 else LFX
-		p[bx] += dir.x * along * amt
-		p[bx + 1] += lift * amt
-		p[bx + 2] += dir.y * along * amt
-		p[bx + 3] += pitch * amt * absf(dir.y) * (1.0 if dir.y >= 0.0 else -0.35)
-	var c := cos(phase * TAU)
-	var c2 := cos(phase * 2.0 * TAU - lerpf(st * TAU, 0.0, 0.0))
-	p[PY] += (lerpf(-0.018, 0.03, run) * -c2 - lerpf(0.02, 0.055, run)) * amt
-	p[PX] += sin(phase * TAU + 0.6) * -0.016 * (1.0 - run * 0.5) * amt
-	p[PW] += -c * lerpf(0.09, 0.14, run) * amt * dir.y
-	p[PR] += sin(phase * TAU + 0.6) * 0.035 * amt
-	p[SW] += c * lerpf(0.16, 0.30, run) * amt * dir.y
-	p[SP] += lerpf(0.03, 0.20, run) * amt * dir.y
-	p[PP] += lerpf(0.0, 0.07, run) * amt * dir.y
-	p[HP] += -lerpf(0.02, 0.18, run) * amt * dir.y
-	p[SR] += dir.x * 0.05 * run
-	if arms > 0.0:
-		var sw := c * lerpf(0.16, 0.27, run) * amt * arms
-		var by := lerpf(0.02, 0.20, run) * amt * arms
-		p[RZ] += sw + 0.05 * run * arms
-		p[LZ] += -sw + 0.05 * run * arms
-		p[RY] += by + absf(sw) * 0.12
-		p[LY] += by + absf(sw) * 0.12
-		p[RX] -= 0.04 * run * arms * maxf(sw * 4.0, 0.0)
-		p[LX] += 0.04 * run * arms * maxf(-sw * 4.0, 0.0)
-
-
-static func cycle_time(spd: float) -> float:
-	return clampf(1.18 - 0.11 * spd, 0.60, 1.25)
 
 
 # ------------------------------------------------------------------ solving
@@ -402,6 +377,9 @@ func apply(p: PackedFloat32Array) -> void:
 		var el := p[ER] if s == "R" else p[EL]
 		var pole := Vector3(side * 0.55, -0.55, -0.75)
 		pole = pole.rotated(Vector3(0, 0, 1), side * el)
+		var qi := QRX if s == "R" else QLX
+		var qv: Vector3 = F.call(p[qi], p[qi + 1], p[qi + 2])
+		pole = pole.normalized() * (1.0 - minf(qv.length(), 1.0)) + qv
 		pole = yawq * (arm_pole[s] if arm_pole.has(s) else pole)
 		var r := _limb("upperarm01." + s, "lowerarm01." + s, "wrist." + s, sh, tgt, pole, Vector3(side * 0.15, 0.0, -1.0))
 		_set_global("upperarm01." + s, (r[0] as Quaternion) * (rg["upperarm01." + s] as Transform3D).basis.get_rotation_quaternion())
@@ -465,6 +443,13 @@ func apply(p: PackedFloat32Array) -> void:
 		if tk > 0.0:
 			fq = fq.slerp((r[1] as Quaternion) * Quaternion(Vector3.RIGHT, 0.5), tk)
 		_set_global("foot." + s, fq * (rg["foot." + s] as Transform3D).basis.get_rotation_quaternion())
+		var bend_t := clampf(pitch, 0.0, 0.85) * (1.0 - smoothstep(0.03, 0.12, p[i + 1])) * (1.0 - tk)
+		if absf(bend_t - float(toe_now.get(s, 0.0))) > 0.004:
+			toe_now[s] = bend_t
+			for tn in range(1, 6):
+				var tb := "toe%d-1.%s" % [tn, s]
+				if bi.has(tb):
+					_turn(tb, Quaternion(Vector3.RIGHT, -bend_t))
 	var gn := Vector2(p[GL], p[GR])
 	if gn.distance_to(grip_now) > 0.01:
 		grip_now = gn
