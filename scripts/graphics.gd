@@ -244,7 +244,7 @@ func hdr_name() -> String:
 
 func toggle_hdr() -> String:
 	var b := hdr_block()
-	if b != "" and b != "restart":
+	if b != "" and b != "restart" and not hdr:
 		return "Switch HDR on in your system's display settings first, then come back here."
 	hdr = not hdr
 	save()
@@ -321,12 +321,12 @@ func _hide(what: String, show: bool) -> void:
 
 
 func _time(vp: RID) -> Array:
-	for i in 20:
+	for i in (20 if not OS.has_environment("WREN_SHOT") else 7):
 		await get_tree().process_frame
 	var a := 0.0
 	var g := 0.0
 	var c := 0.0
-	var n := 45
+	var n := 45 if not OS.has_environment("WREN_SHOT") else 6
 	var t := Time.get_ticks_usec()
 	for i in n:
 		await get_tree().process_frame
