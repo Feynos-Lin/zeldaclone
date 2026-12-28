@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/rays.gdshaderinc"
 // Everything people wear. The weave, hide or steel tiles over it; on top come the things that make clothes look lived in:
 // creases where the body bends (UV2.x), fading, stains, scuffs, and mud that climbs from the ground (UV2.y is height).
 uniform sampler2D alb : source_color, filter_linear_mipmap_anisotropic; uniform sampler2D nrm : hint_normal, filter_linear_mipmap_anisotropic; uniform sampler2D rme : filter_linear_mipmap;
@@ -34,4 +35,5 @@ void fragment() {
 	ALBEDO = c; ROUGHNESS = rough; METALLIC = metal; SPECULAR = kind == 0 ? 0.22 : 0.42; NORMAL_MAP = vec3(clamp(n * 0.5 + 0.5, 0.0, 1.0), 1.0); NORMAL_MAP_DEPTH = 1.0; AO = ao; AO_LIGHT_AFFECT = 0.35;
 	if (kind == 0) { RIM = 0.10; RIM_TINT = 0.95; }
 	EMISSION = glow.rgb * glow_amt;
+	RAYS
 }

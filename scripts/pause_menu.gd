@@ -47,10 +47,16 @@ func _process(delta: float) -> void:
 			show_menu()
 		return
 
+	if main.graphics.testing:
+		queue_redraw()
+		return
 	if wiz_active:
 		wizard_process(delta)
 	elif Engine.get_process_frames() > opened_frame:
 		var back_pressed := Input.is_action_just_pressed("dodge")
+		if back_pressed and page != "":
+			choose(items.size() - 1)
+			return
 		if Input.is_action_just_pressed("pause") or back_pressed:
 			hide_menu()
 			return
@@ -64,26 +70,50 @@ func _process(delta: float) -> void:
 			choose(selected)
 		elif Input.is_action_just_pressed("move_left"):
 			choose(selected, -1)
-		elif Input.is_action_just_pressed("move_right") and items[selected] in ["Graphics", "Resolution", "Upscaling", "Display", "Music", "Show fps"]:
+		elif Input.is_action_just_pressed("move_right") and items[selected] in TURNS:
 			choose(selected, 1)
 	queue_redraw()
 
 
+const TURNS := ["Quality", "Resolution", "Upscaling", "Display", "Music", "Show fps", "Ray tracing", "HDR", "HDR brightness"]     # left and right change these
+var page := ""
+
+
 func build_items() -> void:
-	items = ["Resume", "Graphics", "Resolution"]
-	if main.graphics.advanced:
+	if page == "":
+		items = ["Resume", "Graphics", "Music", "Controller setup", "Reset controller mapping", "Start a new game", "Quit game"]
+		return
+	var g = main.graphics
+	items = ["Quality", "Resolution"]
+	if g.advanced:
 		items.append("Upscaling")
-	if not main.graphics.mobile:
-		items.append("Display")
-	items.append("Music")
-	items.append("Show fps")
-	items.append_array(["Controller setup", "Reset controller mapping", "Start a new game", "Quit game"])
+	if g.can_rays:
+		items.append("Ray tracing")
+	if not g.mobile:
+		items.append_array(["HDR", "Display"])
+		if g.hdr and g.hdr_block() == "":
+			items.insert(items.find("HDR") + 1, "HDR brightness")
+	items.append_array(["Show fps", "Speed test", "Back"])
+
+
+func go(p: String, at: String) -> void:
+	page = p
+	build_items()
+	selected = maxi(items.find(at), 0)
 
 
 func item_label(i: int) -> String:
 	match items[i]:
 		"Graphics":
-			return "Graphics:  < %s >" % main.graphics.quality_name()
+			return "Graphics..."
+		"Quality":
+			return "Quality:  < %s >" % main.graphics.quality_name()
+		"Ray tracing":
+			return "Ray tracing:  < %s >" % main.graphics.rays_name()
+		"HDR":
+			return "HDR:  < %s >" % main.graphics.hdr_name()
+		"HDR brightness":
+			return "HDR brightness:  < %s >" % main.graphics.HDR_LEVELS[main.graphics.hdr_level][0]
 		"Resolution":
 			return "Resolution:  < %s >" % main.graphics.resolution_name()
 		"Upscaling":
@@ -98,6 +128,8 @@ func item_label(i: int) -> String:
 
 
 func show_menu() -> void:
+	page = ""
+	main.graphics.report = []
 	build_items()
 	open = true
 	visible = true
@@ -130,7 +162,7 @@ func pad_device() -> int:
 
 
 func choose(i: int, dir: int = 1) -> void:
-	if dir < 0 and not items[i] in ["Graphics", "Resolution", "Upscaling", "Display", "Music", "Show fps"]:
+	if dir < 0 and not items[i] in TURNS:
 		return
 	main.sfx.play("blip")
 	if items[i] != "Start a new game":
@@ -139,7 +171,23 @@ func choose(i: int, dir: int = 1) -> void:
 		"Resume":
 			hide_menu()
 		"Graphics":
+			go("graphics", "Quality")
+		"Back":
+			main.graphics.report = []
+			go("", "Graphics")
+		"Quality":
 			main.graphics.cycle_quality(dir)
+		"Ray tracing":
+			main.graphics.cycle_rays(dir)
+		"HDR":
+			var said: String = main.graphics.toggle_hdr()
+			go("graphics", "HDR")
+			if said != "":
+				set_status(said)
+		"HDR brightness":
+			main.graphics.cycle_hdr_level(dir)
+		"Speed test":
+			main.graphics.speed_test()
 		"Resolution":
 			main.graphics.cycle_resolution(dir)
 		"Display":
@@ -256,7 +304,7 @@ func record(src: Dictionary, used_key: String) -> void:
 
 
 func _input(event: InputEvent) -> void:
-	if not open:
+	if not open or main.graphics.testing:
 		return
 	if wiz_active:
 		if event is InputEventKey and event.pressed and event.physical_keycode == KEY_ESCAPE:
@@ -316,19 +364,29 @@ func _draw() -> void:
 	var w := size.x
 	var h := size.y
 	var font := get_theme_default_font()
-	draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.012, 0.01, 0.6))
+	if not main.graphics.testing:
+		draw_rect(Rect2(0, 0, w, h), Color(0.01, 0.012, 0.01, 0.6))
 	var pw := minf(w - 30.0, 340.0)
-	var ph := 36.0 + items.size() * 15.0 + 30.0
+	var rows: Array = main.graphics.report if not wiz_active else []
+	if not rows.is_empty() and page != "" and not main.graphics.testing:
+		items = ["Back"]
+		selected = 0
+	var ph := 36.0 + items.size() * 15.0 + 30.0 + (rows.size() * 11.0 if not main.graphics.testing else 0.0)
+	if main.graphics.testing:       # stay out of the way of what's being timed
+		draw_centered(font, rows[0] if not rows.is_empty() else "", Vector2(w * 0.5, h - 12), 9, Color(1, 1, 1))
+		return
 	var panel := Rect2((w - pw) * 0.5, (h - ph) * 0.5, pw, ph)
 	draw_rect(panel, Color(0.025, 0.027, 0.025, 0.93))
 	draw_rect(panel, Color(0.7, 0.62, 0.45, 0.6), false, 0.5)
 	if wiz_active:
 		draw_wizard(panel, font)
 	else:
-		draw_centered(font, "PAUSED", Vector2(w * 0.5, panel.position.y + 22), 16, Color(0.95, 0.88, 0.7))
+		draw_centered(font, ("PAUSED" if page == "" else "GRAPHICS" if rows.is_empty() else "SPEED TEST"), Vector2(w * 0.5, panel.position.y + 22), 16, Color(0.95, 0.88, 0.7))
+		for i in rows.size():
+			draw_centered(font, rows[i], Vector2(w * 0.5, panel.position.y + 36 + i * 11), 8, Color(0.9, 0.88, 0.82))
 		item_rects.clear()
 		for i in items.size():
-			var y := panel.position.y + 40 + i * 15
+			var y := panel.position.y + 40 + rows.size() * 11.0 + i * 15
 			var r := Rect2(panel.position.x + 20, y - 10, pw - 40, 14)
 			item_rects.append(r)
 			if i == selected:

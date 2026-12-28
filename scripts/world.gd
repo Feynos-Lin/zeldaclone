@@ -35,6 +35,7 @@ var detail_nodes := []     # [node, full count]: grass and ferns, thinned by the
 var near_nodes := []       # detailed trees; the light ones take over where these stop
 var far_nodes := []
 var shade_nodes := []      # simple stand-ins that cast the near trees' shadows
+var ray_trees := []       # [mesh, material, transforms, is it leaves] for scripts/rays.gd
 var lush := []             # thick grass close by
 var turf_nodes := []       # thin grass for the middle distance; the thick kind stops at turf_nodes' start
 var house_boxes := []      # [centre, half size, yaw] so nothing grows indoors
@@ -346,6 +347,8 @@ func build_forest() -> void:
 			multi(kinds[k][2][1], lm, xf[k], cell, true, 0.0, 34.0, shade_nodes)
 			for i in range(first, shade_nodes.size()):
 				shade_nodes[i][0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			ray_trees.append([kinds[k][1][0], bark if k < 3 else barkp, xf[k], false])
+			ray_trees.append([kinds[k][1][1], lm, xf[k], true])
 		multi(kinds[k][1][0], bark if k < 3 else barkp, xf[k], cell, true, 34.0, 150.0, far_nodes)
 		multi(kinds[k][1][1], lm, xf[k], cell, true, 34.0, 150.0, far_nodes)
 	# bare, dead trees in front of the cave
@@ -440,7 +443,9 @@ func build_undergrowth() -> void:
 		if s > 1.0:
 			add_collider_cyl(t.origin - Vector3(0, 0.5, 0), s * 0.44, s * 0.5 + 0.5)
 	for v in 3:
-		multi(nature.make_rock(v, 48 if not light_build else 20), rk, rx[v], 24.0, true, 0.0, 90.0, null, true)
+		var rock := nature.make_rock(v, 48 if not light_build else 20)
+		multi(rock, rk, rx[v], 24.0, true, 0.0, 90.0, null, true)
+		ray_trees.append([nature.make_rock(v, 16), rk, rx[v], false])
 
 
 # ------------------------------------------------------------------ village

@@ -68,7 +68,7 @@ func setup(n: String, d: int = -1, tint: Color = Color.WHITE) -> void:
 		m.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		m.extra_cull_margin = 1.0
 		# hair and brows are thousands of thin strands: simplifying them tears holes in them
-		m.lod_bias = 1000.0 if String(m.name).to_lower().contains("hair") or String(m.name) in ["Brows", "Lashes", "Beard"] else 3.0
+		m.lod_bias = 1000.0 if String(m.name).to_lower().contains("hair") or String(m.name) in ["Brows", "Lashes", "Beard"] else (1.6 if n == "hero" else 1.0)
 		for i in m.mesh.get_surface_count():
 			var mt := material_for(m.mesh.surface_get_material(i).resource_name.get_slice(".", 0), n, d, tint)
 			m.set_surface_override_material(i, mt)
@@ -87,6 +87,7 @@ func setup(n: String, d: int = -1, tint: Color = Color.WHITE) -> void:
 			m.get_parent().add_child(sh)
 			for i in m.mesh.get_surface_count():
 				sh.set_surface_override_material(i, m.get_surface_override_material(i))
+	add_to_group("bodies")
 	_measure()
 	pose.resize(N)
 	stand(pose)

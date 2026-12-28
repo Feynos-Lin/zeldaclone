@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/rays.gdshaderinc"
 uniform sampler2D a0 : source_color, filter_linear_mipmap_anisotropic; uniform sampler2D n0 : hint_normal, filter_linear_mipmap_anisotropic; uniform sampler2D o0 : filter_linear_mipmap_anisotropic;
 uniform sampler2D a1 : source_color, filter_linear_mipmap_anisotropic; uniform sampler2D n1 : hint_normal, filter_linear_mipmap_anisotropic; uniform sampler2D o1 : filter_linear_mipmap_anisotropic;
 uniform sampler2D a2 : source_color, filter_linear_mipmap_anisotropic; uniform sampler2D n2 : hint_normal, filter_linear_mipmap_anisotropic; uniform sampler2D o2 : filter_linear_mipmap_anisotropic;
@@ -18,4 +19,5 @@ void fragment() {
 	ALBEDO = al * (1.0 - wet * 0.45); ROUGHNESS = mix(o.g, 0.28, wet); AO = o.r; AO_LIGHT_AFFECT = 0.3; SPECULAR = 0.35;
 	NORMAL_MAP = mix(texture(n0, u), texture(n0, q), m).xyz * w.r + mix(texture(n1, u), texture(n1, q), m).xyz * w.g + mix(texture(n2, u), texture(n2, q), m).xyz * w.b;
 	NORMAL_MAP_DEPTH = 1.1;
+	RAYS
 }

@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/rays.gdshaderinc"
 // World surfaces. use_tri: world triplanar; otherwise mesh UVs in metres.
 uniform sampler2D alb : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform sampler2D nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -28,4 +29,5 @@ void fragment() {
 	float streak = texture(orm, vec2((wp.x + wp.z) * 0.23, wp.y * 0.025)).b; a *= mix(1.0, mix(0.62, 1.12, streak), use_tri ? (1.0 - abs(wn.y)) * 0.8 : 0.0);
 	a = mix(a, vec3(0.045, 0.062, 0.014) * (0.5 + o.b), up);
 	ALBEDO = a; ROUGHNESS = clamp(o.g, 0.3, 1.0); AO = o.r; AO_LIGHT_AFFECT = 0.35; SPECULAR = 0.35;
+	RAYS
 }

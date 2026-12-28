@@ -8,6 +8,10 @@ extends Node
 ## Quality: Low (sun shadows, light models), Medium (ambient occlusion, soft fog shafts),
 ## High (full-detail people, bounced light, reflections), Ultra (sharper bounced light and
 ## shadows, denser grass, further trees).
+## Ray tracing (cards that support it): bounced light and sky shadow from real rays, instead of the approximations
+## High and Ultra use (scripts/rays.gd).
+## HDR: real highlights on an HDR screen. On Linux that needs the game to run under Wayland, so switching it on there
+## writes user://override.cfg and takes a restart.
 ## Upscaling: renders fewer pixels and reconstructs the rest (FSR 2).
 
 const SAVE_PATH := "user://settings.cfg"
@@ -34,6 +38,19 @@ var fullscreen := false
 var mobile := false
 var advanced := true      # Forward+; false on phones and old graphics drivers
 var show_fps := false
+var rays := 0             # 0 off, 1 on, 2 more rays
+var ray_fx = null         # scripts/rays.gd
+var can_rays := false
+var blank: Texture2D
+var hdr := false
+var hdr_level := 1
+var skip := {}            # effects held off while the speed test times the rest
+var testing := false
+var report: Array = []
+
+const RAY_NAMES := ["Off", "On", "High"]
+const HDR_LEVELS := [["Dim", 140.0], ["Normal", 203.0], ["Bright", 280.0], ["Very bright", 380.0]]     # how bright plain white is, in nits
+const OVERRIDE := "user://override.cfg"
 
 
 func _ready() -> void:
@@ -50,8 +67,19 @@ func _ready() -> void:
 		res_index = clampi(int(cfg.get_value("graphics", "resolution", res_index)), 0, res_list().size() - 1)
 		fullscreen = bool(cfg.get_value("graphics", "fullscreen", fullscreen))
 		show_fps = bool(cfg.get_value("graphics", "fps", false))
+		rays = clampi(int(cfg.get_value("graphics", "rays", 0)), 0, 2)
+		hdr = bool(cfg.get_value("graphics", "hdr", false))
+		hdr_level = clampi(int(cfg.get_value("graphics", "hdr_level", 1)), 0, 3)
+	can_rays = advanced and not mobile and load("res://scripts/rays.gd").supported()
+	if OS.has_environment("WREN_RAYS"):
+		rays = int(OS.get_environment("WREN_RAYS"))
 	if OS.has_environment("WREN_QUALITY"):
 		quality = int(OS.get_environment("WREN_QUALITY"))
+	if advanced:
+		var im := Image.create_empty(1, 1, false, Image.FORMAT_RGBA8)
+		im.fill(Color(0, 0, 0, 1))
+		blank = ImageTexture.create_from_image(im)
+		RenderingServer.global_shader_parameter_set("rays_light", blank)
 	get_viewport().size_changed.connect(_on_size_changed)
 
 
@@ -87,6 +115,9 @@ func save() -> void:
 	cfg.set_value("graphics", "resolution", res_index)
 	cfg.set_value("graphics", "fullscreen", fullscreen)
 	cfg.set_value("graphics", "fps", show_fps)
+	cfg.set_value("graphics", "rays", rays)
+	cfg.set_value("graphics", "hdr", hdr)
+	cfg.set_value("graphics", "hdr_level", hdr_level)
 	cfg.save(SAVE_PATH)
 
 
@@ -101,6 +132,208 @@ func cycle_upscale(dir: int = 1) -> void:
 	upscale = posmod(upscale + dir, 4)
 	save()
 	apply()
+
+
+func rays_name() -> String:
+	if ray_fx != null and ray_fx.failed != "":
+		return "Not working on this driver"
+	return RAY_NAMES[rays]
+
+
+func cycle_rays(dir: int = 1) -> void:
+	rays = posmod(rays + dir, 3)
+	save()
+	apply()
+
+
+## Hands this moment's light to the ray tracer.
+func feed_rays(amb: Color, under: bool) -> void:
+	if ray_fx == null or not ray_fx.enabled:
+		return
+	ray_fx.people = get_tree().get_nodes_in_group("bodies")
+	ray_fx.rays = 1 if rays < 2 else 3
+	ray_fx.feed(main.lanterns, main.sun, amb, under, main.cam_rig.cam.global_position)
+
+
+## The engine's simple material can't take ray-traced light, so solid things that use it get a stand-in that can.
+func _refit(n: Node) -> void:
+	var made := {}
+	var fit := func(m: Material) -> Material:
+		if not (m is StandardMaterial3D) or m.transparency != 0 or m.emission_enabled or m.shading_mode == 0 or m.cull_mode != 0 or m.uv1_triplanar:
+			return null
+		if not made.has(m):
+			var q := ShaderMaterial.new()
+			q.shader = load("res://shaders/plain.gdshader")
+			for k in [["col", m.albedo_color], ["alb", m.albedo_texture], ["rough", m.roughness], ["rough_t", m.roughness_texture], ["metal", m.metallic], ["spec", m.metallic_specular], ["painted", m.vertex_color_use_as_albedo], ["uv_s", m.uv1_scale]]:
+				if k[1] != null:
+					q.set_shader_parameter(k[0], k[1])
+			if m.normal_enabled and m.normal_texture:
+				q.set_shader_parameter("nrm", m.normal_texture)
+				q.set_shader_parameter("bump", m.normal_scale)
+			var ch := Vector4.ZERO
+			if m.roughness_texture_channel < 4:
+				ch[m.roughness_texture_channel] = 1.0
+			else:
+				ch = Vector4(0.33, 0.33, 0.33, 0.0)
+			q.set_shader_parameter("rough_ch", ch)
+			made[m] = q
+		return made[m]
+	for i: MeshInstance3D in n.find_children("*", "MeshInstance3D", true, false):
+		if i.mesh == null:
+			continue
+		if i.material_override:
+			var q = fit.call(i.material_override)
+			if q:
+				i.material_override = q
+			continue
+		for s in i.mesh.get_surface_count():
+			var q = fit.call(i.get_active_material(s))
+			if q:
+				i.set_surface_override_material(s, q)
+
+
+func _exit_tree() -> void:
+	if ray_fx != null:
+		RenderingServer.global_shader_parameter_set("rays_on", 0.0)
+		RenderingServer.global_shader_parameter_set("rays_light", blank)
+		if is_instance_valid(main) and main.world_env:
+			main.world_env.compositor = null
+		if ray_fx.out:
+			ray_fx.out.texture_rd_rid = RID()
+		RenderingServer.call_on_render_thread(ray_fx.release)
+		ray_fx = null
+
+
+func _set_rays(on: bool) -> bool:
+	if on and ray_fx == null and main.world_builder != null and main.ready_to_play:
+		ray_fx = load("res://scripts/rays.gd").new()
+		ray_fx.main = main
+		ray_fx.gather(main, main.world_builder.ray_trees)
+		_refit(main)
+		var c := Compositor.new()
+		c.compositor_effects = [ray_fx] as Array[CompositorEffect]
+		main.world_env.compositor = c
+	on = on and ray_fx != null and ray_fx.failed == ""
+	if ray_fx != null:
+		ray_fx.enabled = on
+	RenderingServer.global_shader_parameter_set("rays_on", 1.0 if on and ray_fx.ready else 0.0)
+	return on
+
+
+# ------------------------------------------------------------------ HDR
+
+## "" when HDR can simply be switched; otherwise what stands in the way.
+func hdr_block() -> String:
+	if mobile or not RenderingServer.get_rendering_device():
+		return "not available"
+	if DisplayServer.has_feature(DisplayServer.FEATURE_HDR_OUTPUT) and DisplayServer.window_is_hdr_output_supported():
+		return ""
+	if DisplayServer.get_name() == "X11" and OS.get_environment("WAYLAND_DISPLAY") != "":
+		return "restart"
+	return "screen is not in HDR mode"
+
+
+func hdr_name() -> String:
+	var b := hdr_block()
+	if b == "":
+		return "On" if hdr else "Off"
+	if b == "restart":
+		return "On after a restart" if hdr else "Off"
+	return "Off (%s)" % b
+
+
+func toggle_hdr() -> String:
+	var b := hdr_block()
+	if b != "" and b != "restart":
+		return "Switch HDR on in your system's display settings first, then come back here."
+	hdr = not hdr
+	save()
+	if OS.get_name() == "Linux":
+		var f := ConfigFile.new()
+		f.load(OVERRIDE)
+		f.set_value("display", "display_server/driver.linuxbsd", "wayland" if hdr else "x11")
+		f.save(OVERRIDE)
+	apply_hdr()
+	return "Quit and start the game again to see it in HDR." if b == "restart" and hdr else ""
+
+
+func cycle_hdr_level(dir: int = 1) -> void:
+	hdr_level = posmod(hdr_level + dir, HDR_LEVELS.size())
+	save()
+	apply_hdr()
+
+
+func apply_hdr() -> void:
+	var on := hdr and hdr_block() == ""
+	get_viewport().use_hdr_2d = on
+	if DisplayServer.has_feature(DisplayServer.FEATURE_HDR_OUTPUT):
+		get_window().hdr_output_requested = on
+		if on:
+			DisplayServer.window_set_hdr_output_reference_luminance(HDR_LEVELS[hdr_level][1])
+
+
+# ------------------------------------------------------------------ speed test
+
+## Times the picture as it is, then again with one thing at a time left out. What each saves is what it costs.
+func speed_test() -> void:
+	if testing:
+		return
+	testing = true
+	report = ["Testing..."]
+	var vp := get_viewport().get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(vp, true)
+	var sync := DisplayServer.window_get_vsync_mode()
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var full: Array = await _time(vp)
+	var out: Array = []
+	var size := Vector2i(get_viewport().scaling_3d_scale * Vector2(DisplayServer.window_get_size()))
+	out.append("%s, %d x %d drawn" % [quality_name(), size.x, size.y] + (", rays " + rays_name().to_lower() if can_rays else ""))
+	out.append(RenderingServer.get_video_adapter_name().left(44))
+	out.append("Whole frame %.1f ms (%d fps)   graphics card %.1f   processor %.1f" % [full[0], roundi(1000.0 / maxf(full[0], 0.01)), full[1], full[2]])
+	out.append("%.1f million triangles, %d draw calls" % [Performance.get_monitor(Performance.RENDER_TOTAL_PRIMITIVES_IN_FRAME) / 1e6, Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)])
+	var parts := [["Ray tracing", "rays", rays > 0 and can_rays], ["Bounced light", "sdfgi", main.env.sdfgi_enabled], ["Corner shading", "ssao", main.env.ssao_enabled], ["Close bounced light", "ssil", main.env.ssil_enabled], ["Reflections", "ssr", main.env.ssr_enabled], ["Fog", "fog", main.env.volumetric_fog_enabled], ["Sun and shadows", "sun", main.sun.visible], ["Grass", "grass", true], ["Trees", "trees", true], ["Lamps", "lamps", true], ["People", "people", true]]
+	for q in parts:
+		if not q[2]:
+			continue
+		report = ["Testing...  " + q[0]]
+		skip = {q[1]: true}
+		apply()
+		_hide(q[1], false)
+		var r: Array = await _time(vp)
+		out.append("%s  %.2f ms" % [q[0], maxf(full[1] - r[1], 0.0)])
+		_hide(q[1], true)
+	skip = {}
+	apply()
+	DisplayServer.window_set_vsync_mode(sync)
+	RenderingServer.viewport_set_measure_render_time(vp, false)
+	report = out
+	var f := FileAccess.open("user://speedtest.txt", FileAccess.WRITE)
+	if f:
+		f.store_string("\n".join(out) + "\n")
+	testing = false
+
+
+func _hide(what: String, show: bool) -> void:
+	var w = main.world_builder
+	var l: Array = {"grass": w.detail_nodes + w.lush + w.turf_nodes, "trees": w.near_nodes + w.far_nodes + w.shade_nodes, "lamps": main.lanterns, "people": get_tree().get_nodes_in_group("bodies").map(func(b): return [b]), "sun": [[main.sun]]}.get(what, [])
+	for n in l:
+		n[0].visible = show
+
+
+func _time(vp: RID) -> Array:
+	for i in 20:
+		await get_tree().process_frame
+	var a := 0.0
+	var g := 0.0
+	var c := 0.0
+	var n := 45
+	var t := Time.get_ticks_usec()
+	for i in n:
+		await get_tree().process_frame
+		g += RenderingServer.viewport_get_measured_render_time_gpu(vp)
+		c += RenderingServer.viewport_get_measured_render_time_cpu(vp) + RenderingServer.get_frame_setup_time_cpu() + Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0
+	a = (Time.get_ticks_usec() - t) / 1000.0
+	return [a / n, g / n, c / n]
 
 
 func cycle_resolution(dir: int = 1) -> void:
@@ -150,6 +383,7 @@ func apply_display() -> void:
 		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_EXPAND
 		win.content_scale_size = Vector2i(426, BASE_H)
 	apply()
+	apply_hdr()
 
 
 func _on_size_changed() -> void:
@@ -179,13 +413,15 @@ func apply() -> void:
 		return
 	var e: Environment = main.env
 	var s: DirectionalLight3D = main.sun
-	e.sdfgi_enabled = advanced and quality >= 2
+	var rt := _set_rays(can_rays and rays > 0 and not skip.has("rays"))
+	var held := rt or skip.has("rays")
+	e.sdfgi_enabled = advanced and quality >= 2 and not held and not skip.has("sdfgi")
 	e.sdfgi_cascades = 6 if quality == 3 else 4
-	e.ssao_enabled = advanced and quality >= 1
-	e.ssil_enabled = advanced and quality >= 2
-	e.ssr_enabled = advanced and quality >= 2
-	e.volumetric_fog_enabled = advanced and quality >= 1
-	e.fog_enabled = not e.volumetric_fog_enabled
+	e.ssao_enabled = advanced and quality >= 1 and not held and not skip.has("ssao")
+	e.ssil_enabled = advanced and quality >= 3 and not held and not skip.has("ssil")
+	e.ssr_enabled = advanced and quality >= 3 and not skip.has("ssr")
+	e.volumetric_fog_enabled = advanced and quality >= 1 and not skip.has("fog")
+	e.fog_enabled = not e.volumetric_fog_enabled and not skip.has("fog")
 	e.fog_mode = Environment.FOG_MODE_DEPTH
 	e.fog_depth_begin = 12.0
 	e.fog_depth_end = 95.0
@@ -197,8 +433,12 @@ func apply() -> void:
 	s.directional_shadow_max_distance = [18.0, 34.0, 55.0, 80.0][quality]
 	RenderingServer.directional_shadow_atlas_set_size([2048, 4096, 8192, 8192][quality] if not mobile else [1024, 2048, 2048, 4096][quality], quality < 3)
 	RenderingServer.directional_soft_shadow_filter_set_quality([RenderingServer.SHADOW_QUALITY_SOFT_VERY_LOW, RenderingServer.SHADOW_QUALITY_SOFT_LOW, RenderingServer.SHADOW_QUALITY_SOFT_MEDIUM, RenderingServer.SHADOW_QUALITY_SOFT_HIGH][quality])
+	for l in main.lanterns:
+		l[0].distance_fade_shadow = [6.0, 8.0, 10.0, 16.0][quality]
 	if advanced:
 		RenderingServer.gi_set_use_half_resolution(quality < 3)
+		RenderingServer.environment_set_ssao_quality(RenderingServer.ENV_SSAO_QUALITY_MEDIUM if quality < 3 else RenderingServer.ENV_SSAO_QUALITY_HIGH, quality < 3, 0.5, 2, 50, 300)
+		RenderingServer.environment_set_ssil_quality(RenderingServer.ENV_SSIL_QUALITY_MEDIUM, true, 0.5, 4, 50, 300)
 		RenderingServer.sub_surface_scattering_set_quality([RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_DISABLED, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_LOW, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_MEDIUM, RenderingServer.SUB_SURFACE_SCATTERING_QUALITY_HIGH][quality])
 	var w = main.world_builder
 	if w != null:

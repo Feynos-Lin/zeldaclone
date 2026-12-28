@@ -1,4 +1,5 @@
 shader_type spatial;
+#include "res://shaders/rays.gdshaderinc"
 // The hero's painted weapons, lit as what they're made of: grey is steel, brown is wood or leather.
 uniform sampler2D front_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2D grain : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
@@ -22,4 +23,5 @@ void fragment() {
 	ALBEDO = mix(c * 0.42 * (0.65 + 0.6 * b.g), vec3(0.50) * mix(1.0, clamp(dot(c, vec3(0.33)) * 1.6, 0.35, 1.15), 0.6) * mix(0.55, 0.95, dull) * (1.0 - 0.35 * b.b), steel); ALBEDO = mix(ALBEDO, vec3(0.14, 0.065, 0.03) * (0.5 + b.g), rust * steel);
 	METALLIC = steel * 0.95 * (1.0 - rust * 0.8); ROUGHNESS = mix(0.78, mix(0.66, 0.50, dull) + b.b * 0.15 + rust * 0.35, steel); SPECULAR = 0.45;
 	EMISSION = glow_color * glow * (0.4 + steel) * 1.6 + vec3(tint_flash);
+	RAYS
 }

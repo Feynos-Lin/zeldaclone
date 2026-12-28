@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled;
+#include "res://shaders/rays.gdshaderinc"
 // Strand hair: soft wrapped diffuse, two highlights running across the strands, light glowing through from behind.
 // It moves: scripts/hair.gd swings a ring of springs around the head, and every strand follows the nearest two,
 // the root not at all and the tip the most.
@@ -22,6 +23,7 @@ void fragment() {
 	strand = BINORMAL; tip = 1.0 - UV.y; vec3 c = texture(alb, UV).rgb; float id = fract(UV.x * 61.7 + floor(UV.x * 23.0) * 0.37); float lock = fract(floor(UV.x * 41.0) * 0.618);
 	ALBEDO = c * vec3(0.225, 0.270, 0.310) * mix(0.30, 1.0, smoothstep(0.0, 0.62, tip)) * (0.55 + 0.55 * id + 0.35 * lock); ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.33))) * vec3(1.05, 1.0, 0.92), 0.18);
 	ROUGHNESS = 0.6; SPECULAR = 0.05; AO = mix(0.18, 1.0, smoothstep(0.0, 0.7, tip)); AO_LIGHT_AFFECT = 0.4; BACKLIGHT = c * glow * 0.6;
+	RAYS
 }
 void light() {
 	vec3 t = normalize(strand); vec3 h = normalize(LIGHT + VIEW); float nl = dot(NORMAL, LIGHT);

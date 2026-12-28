@@ -74,6 +74,7 @@ var pending_call := Callable()
 var quests := {"hens": 0, "archery": 0, "cull": 0, "shards": 0}
 var village
 var env: Environment
+var world_env: WorldEnvironment
 var sun: DirectionalLight3D
 var sky_mat: ShaderMaterial
 var lanterns: Array = []      # [light, energy, flicker]
@@ -226,9 +227,10 @@ func _ready() -> void:
 	hud.set_hint(controls.hint_text())
 	controls.device_changed.connect(func(_kind): hud.set_hint(controls.hint_text()))
 	controls.message.connect(func(text): hud.toast(text))
-	graphics.apply()
-	update_sky(0.0)
 	ready_to_play = true
+	graphics.apply()
+	graphics.apply_hdr()
+	update_sky(0.0)
 	if OS.has_environment("WREN_SMOKE"):     # the build checks that the finished game starts
 		await get_tree().create_timer(2.0).timeout
 		print("smoke ok")
@@ -263,6 +265,7 @@ func ground_y(p: Vector3) -> float:
 
 func build_environment() -> void:
 	var we := WorldEnvironment.new()
+	world_env = we
 	env = Environment.new()
 	sky_mat = ShaderMaterial.new()
 	sky_mat.shader = load("res://shaders/sky.gdshader")
@@ -929,7 +932,9 @@ func update_sky(delta: float) -> void:
 	env.ambient_light_sky_contribution = 0.62 if not under else 0.0   # the rest is light bounced off bark and leaves
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY if not under else Environment.AMBIENT_SOURCE_COLOR
 	var day_fill := (Color(0.52, 0.50, 0.38) * clampf(power / 4.0, 0.35, 1.0)).lerp(Color(0.30, 0.42, 0.66), night)
-	env.ambient_light_color = day_fill if not under else (Color(0.30, 0.235, 0.17) if not arena.inside else Color(0.30, 0.36, 0.46))
+	var fill: Color = day_fill if not under else (Color(0.30, 0.235, 0.17) if not arena.inside else Color(0.30, 0.36, 0.46))
+	env.ambient_light_color = fill
+	graphics.feed_rays(top.srgb_to_linear().lerp(hor.srgb_to_linear(), 0.5) * env.ambient_light_energy if not under else fill.srgb_to_linear() * env.ambient_light_energy, under)
 	env.tonemap_exposure = (1.55 + night * 0.45) if not under else (2.1 if not arena.inside else 1.9)
 	for l in lanterns:
 		var light: OmniLight3D = l[0]

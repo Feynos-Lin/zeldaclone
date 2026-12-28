@@ -1,5 +1,6 @@
 shader_type spatial;
 render_mode cull_disabled, depth_prepass_alpha;
+#include "res://shaders/rays.gdshaderinc"
 uniform sampler2D alb : source_color, filter_linear_mipmap_anisotropic, repeat_disable; uniform sampler2D nrm : hint_normal, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform vec3 tint = vec3(1.0); uniform float sway = 0.05; uniform vec3 trans = vec3(0.55, 0.6, 0.14);
 varying float vv;
@@ -12,4 +13,5 @@ void fragment() {
 	vec4 t = texture(alb, UV); ALPHA = t.a; ALPHA_SCISSOR_THRESHOLD = 0.42;
 	ALBEDO = t.rgb * tint * (0.65 + vv * 0.8); NORMAL_MAP = texture(nrm, UV).xyz; NORMAL_MAP_DEPTH = 0.8;
 	ROUGHNESS = 0.62; SPECULAR = 0.3; BACKLIGHT = t.rgb * trans * 1.6; AO = COLOR.g; AO_LIGHT_AFFECT = 0.5;
+	RAYS
 }
