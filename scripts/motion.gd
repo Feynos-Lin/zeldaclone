@@ -243,6 +243,10 @@ func travel(p: PackedFloat32Array, v: Vector2, delta: float, loose := 1.0, sprin
 	# trunk: the recorded sway around a lean that suits the pace
 	var fwd: float = (lerpf(lerpf(0.04, 0.15, a), 0.26, a * b) * (1.0 - back)) * float(style.lean)
 	var base := {Person.PP: fwd * 0.45, Person.SP: 0.03 + fwd * 0.65}
+	var own := float(style.get("own", 0.0)) * a * (1.0 - back)       # lean the way the runner in the recording did
+	if own > 0.0:
+		base[Person.PP] = lerpf(base[Person.PP], mean[Person.PP], own)
+		base[Person.SP] = lerpf(base[Person.SP], mean[Person.SP], own)
 	var hold := lerpf(0.55, 1.0, loose)
 	for c in TRUNK:
 		var dev := m[c] - mean[c]

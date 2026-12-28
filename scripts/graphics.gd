@@ -207,7 +207,17 @@ func apply() -> void:
 		for n in w.detail_nodes:
 			n[0].multimesh.visible_instance_count = int(ceilf(n[1] * grass))
 			n[0].visibility_range_end = reach
+		var lush: float = [5.0, 8.0, 11.0, 17.0][quality]
+		for n in w.lush:
+			n[0].multimesh.visible_instance_count = int(ceilf(n[1] * grass))
+			n[0].visibility_range_end = lush
+		for n in w.turf_nodes:
+			n[0].multimesh.visible_instance_count = int(ceilf(n[1] * grass))
+			n[0].visibility_range_begin = lush
+			n[0].visibility_range_end = reach
 		var near: float = [14.0, 24.0, 34.0, 48.0][quality]
+		for n in w.shade_nodes:
+			n[0].visibility_range_end = near
 		for n in w.near_nodes:
 			n[0].visibility_range_end = near
 		for n in w.far_nodes:

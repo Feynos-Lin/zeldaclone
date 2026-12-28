@@ -5,6 +5,7 @@ extends RefCounted
 var rng := RandomNumberGenerator.new()
 var small := FastNoiseLite.new()
 var far := false          # building the distant version
+var shade := false        # building the stand-in that only casts the shadow of a near tree
 var cards := 0
 
 
@@ -66,7 +67,12 @@ func with_lods(am: ArrayMesh) -> ArrayMesh:
 
 func card(st: SurfaceTool, base: int, p: Vector3, dir: Vector3, up: Vector3, s: float, centre: Vector3, bend: float) -> int:
 	cards += 1
-	if far:
+	if shade:
+		if cards % 3 != 0:
+			rng.randf()
+			return base
+		s *= 1.6
+	elif far:
 		if cards % 6 != 0:
 			rng.randf()
 			return base
@@ -96,7 +102,10 @@ func make_broadleaf(sd: int, H: float, leaves := true) -> Array:
 		for i in seg + 1:
 			pts.append(p); rad.append(r * (1.0 - 0.72 * i / seg)); dirs.append(d)
 			d = (d + Vector3(rng.randfn(0, 1), rng.randfn(0, 1), rng.randfn(0, 1)) * [0.05, 0.13, 0.17, 0.2][lvl] + Vector3.UP * [0.02, 0.07, 0.03, -0.03][lvl]).normalized(); p += d * L / seg
-		if not far or lvl < 2: wb = tube(wood, wb, pts, rad, ([18, 9, 6, 4] if not far else [7, 4, 3, 3])[lvl], 0.75 if lvl == 0 else 0.0)
+		var tp := pts; var tr := rad
+		if lvl >= 2:       # twigs are buried in leaves: every other point will do
+			tp = [pts[0], pts[seg / 2], pts[seg]]; tr = [rad[0], rad[seg / 2], rad[seg]]
+		if lvl < (2 if far else 3 if shade else 4): wb = tube(wood, wb, tp, tr, ([7, 4, 3, 3] if far or shade else [18, 8, 5, 3])[lvl], 0.75 if lvl == 0 else 0.0)
 		if lvl < 3:
 			var n := [15, 7, 4][lvl] as int; var az := rng.randf() * TAU
 			for i in n:
@@ -109,7 +118,7 @@ func make_broadleaf(sd: int, H: float, leaves := true) -> Array:
 			for i in (5 if lvl == 3 else 3):
 				var k := mini(seg, 1 + int(seg * (i + rng.randf()) / 4.0)); var dd := ((dirs[k] as Vector3) + Vector3(rng.randfn(0, 0.6), rng.randfn(-0.05, 0.4), rng.randfn(0, 0.6))).normalized()
 				lb = card(lv, lb, pts[k], dd, (Vector3.UP + Vector3(rng.randfn(0, 0.5), 0, rng.randfn(0, 0.5))).normalized(), rng.randf_range(0.65, 1.15), centre, rng.randf_range(0.05, 0.35))
-	return [with_lods(wood.commit()) if not far else wood.commit(), lv.commit() if leaves else null]
+	return [with_lods(wood.commit()) if not far and not shade else wood.commit(), lv.commit() if leaves else null]
 
 
 func make_pine(sd: int, H: float) -> Array:
@@ -117,33 +126,33 @@ func make_pine(sd: int, H: float) -> Array:
 	rng.seed = sd; var wood := SurfaceTool.new(); wood.begin(Mesh.PRIMITIVE_TRIANGLES); var lv := SurfaceTool.new(); lv.begin(Mesh.PRIMITIVE_TRIANGLES); var wb := 0; var lb := 0
 	var pts := []; var rad := []; var lean := Vector2(rng.randfn(0, 0.015), rng.randfn(0, 0.015))
 	for i in 18: var t := i / 17.0; pts.append(Vector3(lean.x * t * t * H + rng.randfn(0, 0.02), H * t - 0.3, lean.y * t * t * H)); rad.append(H * 0.0165 * (1.0 - t * 0.93))
-	wb = tube(wood, wb, pts, rad, 14 if not far else 6, 0.5); var az := 0.0; var y := H * 0.2
+	wb = tube(wood, wb, pts, rad, 14 if not far and not shade else 6, 0.5); var az := 0.0; var y := H * 0.2
 	while y < H * 0.985:
 		var t := y / H; var L := H * 0.2 * pow(1.0 - t, 0.75) + 0.25; az += 2.4 + rng.randf_range(-0.5, 0.5); var dead := t < 0.34 and rng.randf() < 0.75
 		var o := Vector3(cos(az), lerpf(-0.18, 0.5, t), sin(az)).normalized(); var c: Vector3 = (pts[mini(int(t * 17), 17)] as Vector3) * Vector3(1, 0, 1) + Vector3(0, y - 0.3, 0); L *= rng.randf_range(0.7, 1.1)
 		var bp := []; var br := []
 		for i in 5: var q := i / 4.0; bp.append(c + o * L * q * (0.55 if dead else 1.0) + Vector3(0, -0.13 * L * q * q, 0)); br.append(0.05 * (1.0 - t * 0.7) * (1.0 - q * 0.8))
-		if not far: wb = tube(wood, wb, bp, br, 5)
+		if not far: wb = tube(wood, wb, bp, br, 5 if not shade else 3)
 		if not dead:
 			for i in 4:
 				var q := 0.18 + i * 0.21; var s := L * (0.62 - q * 0.22) + 0.25
 				for sd2 in [-1.0, 1.0, 0.0] if i == 3 else [-1.0, 1.0]:
 					var dd := o.rotated(Vector3.UP, sd2 * rng.randf_range(0.55, 0.95)); lb = card(lv, lb, (bp[mini(int(q * 4.0 + 0.5), 4)] as Vector3), (dd + Vector3(0, rng.randf_range(-0.3, 0.05), 0)).normalized(), Vector3.UP + o * rng.randf_range(-0.3, 0.3), s, Vector3(c.x, y - 1.0, c.z), rng.randf_range(0.1, 0.35))
 		y += rng.randf_range(0.1, 0.2) * (1.5 - t)
-	return [with_lods(wood.commit()) if not far else wood.commit(), lv.commit()]
+	return [with_lods(wood.commit()) if not far and not shade else wood.commit(), lv.commit()]
 
 
-func make_tuft(sd: int, n: int, h: float, w: float, spread: float) -> ArrayMesh:
+func make_tuft(sd: int, n: int, h: float, w: float, spread: float, seg := 4) -> ArrayMesh:
 	rng.seed = sd; var st := SurfaceTool.new(); st.begin(Mesh.PRIMITIVE_TRIANGLES); var b := 0
 	for i in n:
 		var a := rng.randf() * TAU; var o := Vector3(cos(a), 0, sin(a)); var p := o * rng.randf() * spread; var hh := h * rng.randf_range(0.45, 1.15); var lean := rng.randf_range(0.15, 0.75); var fa := rng.randf() * TAU; var side := Vector3(cos(fa), 0, sin(fa)); var g := rng.randf()
-		for j in 5:
-			var t := j / 4.0; var c := p + Vector3(0, hh * (t - lean * 0.35 * t * t), 0) + o * lean * hh * t * t; var ww := w * (1.0 - pow(t, 1.8)) + 0.0004
+		for j in seg + 1:
+			var t := j / float(seg); var c := p + Vector3(0, hh * (t - lean * 0.35 * t * t), 0) + o * lean * hh * t * t; var ww := w * (1.0 - pow(t, 1.8)) + 0.0004
 			for s in [-1.0, 1.0]: st.set_normal((side.cross(Vector3.UP) + side * s * 0.4).normalized()); st.set_uv(Vector2(s * 0.5 + 0.5, t)); st.set_color(Color(g, 0, 0)); st.add_vertex(c + side * ww * s)
-		for j in 4:
+		for j in seg:
 			var q := b + j * 2
 			for k in [q, q + 1, q + 2, q + 1, q + 3, q + 2]: st.add_index(k)
-		b += 10
+		b += seg * 2 + 2
 	return st.commit()
 
 

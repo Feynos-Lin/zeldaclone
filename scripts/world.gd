@@ -34,6 +34,9 @@ var tree_spots := []
 var detail_nodes := []     # [node, full count]: grass and ferns, thinned by the Graphics setting
 var near_nodes := []       # detailed trees; the light ones take over where these stop
 var far_nodes := []
+var shade_nodes := []      # simple stand-ins that cast the near trees' shadows
+var lush := []             # thick grass close by
+var turf_nodes := []       # thin grass for the middle distance; the thick kind stops at turf_nodes' start
 var house_boxes := []      # [centre, half size, yaw] so nothing grows indoors
 var light_build := false   # phones
 
@@ -290,11 +293,13 @@ func build_forest() -> void:
 	var kinds := []
 	for spec in [[0, 11, 11.5], [0, 29, 14.0], [0, 47, 9.0], [1, 5, 17.0], [1, 8, 13.0]]:
 		var pair := []
-		for f in [false, true]:
-			nature.far = f or light_build
+		for f in 3:
+			nature.far = f == 1 or light_build
+			nature.shade = f == 2 and not light_build
 			pair.append(nature.make_broadleaf(spec[1], spec[2]) if spec[0] == 0 else nature.make_pine(spec[1], spec[2]))
 		kinds.append(pair)
 	nature.far = false
+	nature.shade = false
 	var xf := [[], [], [], [], []]
 	var step := 4.6
 	var z := MIN_Z - 14.0
@@ -333,8 +338,14 @@ func build_forest() -> void:
 	for k in 5:
 		var lm := Nature.leaf_mat("leaves_card", [Vector3(1, 1, 1), Vector3(1.15, 1.02, 0.75), Vector3(1.5, 1.0, 0.45)][k] * 1.15, 0.05) if k < 3 else Nature.leaf_mat("pine_card", Vector3(1.1, 1.15, 1.0), 0.03)
 		var cell := 14.0
-		multi(kinds[k][0][0], bark if k < 3 else barkp, xf[k], cell, true, 0.0, 34.0, near_nodes, true)
-		multi(kinds[k][0][1], lm, xf[k], cell, true, 0.0, 34.0, near_nodes)
+		multi(kinds[k][0][0], bark if k < 3 else barkp, xf[k], cell, light_build, 0.0, 34.0, near_nodes, true)
+		multi(kinds[k][0][1], lm, xf[k], cell, light_build, 0.0, 34.0, near_nodes)
+		if not light_build:
+			var first := shade_nodes.size()
+			multi(kinds[k][2][0], bark if k < 3 else barkp, xf[k], cell, true, 0.0, 34.0, shade_nodes)
+			multi(kinds[k][2][1], lm, xf[k], cell, true, 0.0, 34.0, shade_nodes)
+			for i in range(first, shade_nodes.size()):
+				shade_nodes[i][0].cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
 		multi(kinds[k][1][0], bark if k < 3 else barkp, xf[k], cell, true, 34.0, 150.0, far_nodes)
 		multi(kinds[k][1][1], lm, xf[k], cell, true, 34.0, 150.0, far_nodes)
 	# bare, dead trees in front of the cave
@@ -389,7 +400,11 @@ func build_undergrowth() -> void:
 			continue
 		xf[1 if small.get_noise_2d(x * 1.3 + 50.0, z * 1.3) > 0.14 else 0].append(on_ground(x, z, rng.randf_range(0.6, 1.25), 0.15))
 	for k in 2:
-		multi(tufts[k], g, xf[k], 5.0, false, 0.0, 28.0, detail_nodes)
+		if light_build:
+			multi(tufts[k], g, xf[k], 5.0, false, 0.0, 28.0, detail_nodes)
+		else:
+			multi(tufts[k], g, xf[k], 6.0, false, 0.0, 11.0, lush)
+			multi(nature.make_tuft(k + 1, 11, [0.18, 0.28][k], [0.0060, 0.0068][k], [0.11, 0.10][k], 2), g, xf[k], 6.0, false, 11.0, 28.0, turf_nodes)
 	# ferns
 	var fx := []
 	rng.seed = 12
@@ -407,7 +422,7 @@ func build_undergrowth() -> void:
 	for q in [["root", Vector3(0.10, 0.072, 0.035)], ["tip", Vector3(0.30, 0.225, 0.115)], ["dry", Vector3(0.38, 0.3, 0.17)], ["sway", 0.004]]:
 		straw.set_shader_parameter(q[0], q[1])
 	if not light_build:
-		multi(nature.make_tuft(77, 16, 0.24, 0.0022, 0.05), straw, carp.straws, 12.0, true, 0.0, 40.0, detail_nodes)
+		multi(nature.make_tuft(77, 14, 0.24, 0.0024, 0.05, 2), straw, carp.straws, 12.0, false, 0.0, 40.0, detail_nodes)
 	# rocks: mossy boulders in the woods, pebbles by the trail
 	rng.seed = 21
 	var rk := Nature.pbr("rock", 0.8, true, 1.2, 0.8)

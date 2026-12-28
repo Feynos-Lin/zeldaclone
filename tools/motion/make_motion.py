@@ -3,7 +3,7 @@ Writes assets/motion/motion.json: strides closed into loops, starting as the lef
 import sys, os, json; sys.path.insert(0,os.path.dirname(os.path.abspath(__file__))); from mocap import *
 root=sys.argv[1]; M=64
 # name: clip, search window (frames at 60 Hz), stride length range (s), contact speed, facing
-G=dict(walk=('07_01',20,125,1.0,1.25,.55,'travel'), stroll=('91_29',300,480,1.1,1.45,.55,'travel'), brisk=('08_02',0,150,.85,1.1,.6,'travel'), jog=('35_22',0,80,.66,.85,1.6,'travel'), run=('09_01',0,80,.60,.80,2.2,'travel'),
+G=dict(walk=('07_01',20,125,1.0,1.25,.55,'travel'), stroll=('91_29',300,480,1.1,1.45,.55,'travel'), brisk=('08_02',0,150,.85,1.1,.6,'travel'), jog=('104_04',0,99,.5,.85,2.0,'travel'), stride=('127_08',0,70,.5,.8,2.6,'travel'), run=('102_10',0,49,.5,.8,2.6,'travel'),
   back=('09_12',720,880,.95,1.25,.8,'h'), side=('69_42',1360,1500,.9,1.1,.8,'h'), old=('91_10',1290,1420,1.6,1.95,.5,'travel'), limp=('91_21',1380,1610,1.6,2.0,.5,'travel'), drag=('91_25',520,700,1.25,1.5,.5,'travel'), hurt=('91_24',525,790,1.8,2.1,.5,'travel'), stern=('104_28',60,195,.9,1.1,.7,'travel'))
 def best(c,lo,hi,t0,t1):
     J=['LeftFoot','RightFoot','LeftLeg','RightLeg','LeftHand','RightHand','LeftForeArm','RightForeArm','Head','LeftToeBase','RightToeBase']; h=c.heading(20); Ri=rot(1,h).transpose(0,2,1); X=np.concatenate([(Ri@(c.p[j]-c.p['Hips'])[...,None])[...,0] for j in J],1); X=np.concatenate([X,c.p['Hips'][:,1:2]*2],1); V=np.gradient(X,c.dt,axis=0)*.06; X=np.concatenate([X,V],1); e=(9,)

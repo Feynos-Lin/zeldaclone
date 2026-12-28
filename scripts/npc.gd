@@ -24,7 +24,7 @@ var hand0 := {}
 var look := 0.0
 var cough_t := 3.0
 var mouth := 0.0
-var skip := 0
+var owed := 0.0
 
 
 func _ready() -> void:
@@ -87,9 +87,13 @@ func _process(delta: float) -> void:
 	t += delta
 	var p = main.player
 	var d: float = global_position.distance_to(p.global_position)
-	skip += 1
-	if d > 45.0 or d > 20.0 and skip % 3 != 0:
+	owed += delta
+	var cam := get_viewport().get_camera_3d()
+	var seen: bool = cam == null or cam.is_position_in_frustum(global_position + Vector3.UP * 1.5) or cam.is_position_in_frustum(global_position + Vector3.UP * 0.3)
+	if d > 45.0 or owed < (0.0 if d < 4.0 else 0.15 if not seen else 0.03 if d < 14.0 else 0.08):
 		return
+	delta = minf(owed, 0.2)
+	owed = 0.0
 	var talking: bool = main.dialog_active and main.dialog_npc == self
 	talk_t = talk_t + delta if talking else 0.0
 	talk_amt = move_toward(talk_amt, 1.0 if talking else 0.0, delta * 2.5)

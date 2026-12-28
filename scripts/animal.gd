@@ -109,7 +109,7 @@ func blocked(dir: Vector3) -> bool:
 	return not get_world_3d().direct_space_state.intersect_ray(q).is_empty()
 
 
-func _physics_process(delta: float) -> void:
+func _process(delta: float) -> void:
 	t += delta
 	var pl = main.player
 	var to_pl: Vector3 = pl.global_position - global_position

@@ -26,7 +26,7 @@ var sens := 1.0
 
 
 func _ready() -> void:
-	process_physics_priority = 10
+	process_priority = 10
 	cam = Camera3D.new()
 	cam.fov = 58.0
 	cam.near = 0.06
@@ -71,7 +71,9 @@ func take_flick() -> float:
 	return f
 
 
-func _physics_process(delta: float) -> void:
+## Runs for every drawn frame, after the hero has been put where this frame shows him.
+func _process(delta: float) -> void:
+	delta = minf(delta, 0.1)
 	var locked: bool = player.has_target()
 	flick_wait -= delta
 	var turn := Input.get_axis("cam_left", "cam_right")
@@ -95,7 +97,7 @@ func _physics_process(delta: float) -> void:
 	lock_k = move_toward(lock_k, 1.0 if locked else 0.0, delta * 3.0)
 
 	if locked:
-		var to: Vector3 = player.target.global_position - player.global_position
+		var to: Vector3 = player.target.global_position - player.model.global_position
 		var flat := Vector2(to.x, to.z).length()
 		if flat > 0.3:
 			yaw = lerp_angle(yaw, B.yaw_of(Vector3(to.x, 0, to.z)), minf(1.0, 6.5 * delta))
@@ -111,7 +113,7 @@ func _physics_process(delta: float) -> void:
 			yaw = lerp_angle(yaw, B.yaw_of(v), 0.8 * delta)
 
 	zoom = maxf(zoom - delta, 0.0)
-	var want: Vector3 = player.global_position + Vector3(0, 1.46, 0)
+	var want: Vector3 = player.model.global_position + Vector3(0, 1.46, 0)
 	var held := 1.0 - exp(-7.0 * delta)
 	focus = Vector3(lerpf(focus.x, want.x, held), lerpf(focus.y, want.y, 1.0 - exp(-9.0 * delta)), lerpf(focus.z, want.z, held))
 	var close := smoothstep(0.0, 0.4, zoom)

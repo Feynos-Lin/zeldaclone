@@ -14,8 +14,8 @@ const BombScript = preload("res://scripts/bomb.gd")
 const SWORD_MESH := "res://assets/items/sword_mesh.res"
 const BOW_MESH := "res://assets/items/bow_mesh.res"
 
-const JOG := 3.7
-const SPRINT := 5.6
+const JOG := 4.1
+const SPRINT := 6.0
 const GRAVITY := 22.0
 const JUMP_SPEED := 5.4
 const PERFECT := 0.20            # seconds after raising the shield that count as a perfect guard
@@ -65,6 +65,11 @@ var flasks := 3
 var facing := Vector3(0, 0, -1)
 var state := "move"               # move, attack, heavy (winding up), step, roll, hurt, broken, drink, aim, throw, finish, rest, dead
 var state_time := 0.0
+var p_was := Vector3.ZERO        # where he stood at the last two ticks, and how far between them this frame is
+var p_now := Vector3.ZERO
+var v_was := Vector3.ZERO
+var frac := 1.0
+var trail_on := false
 var move: Dictionary = {}         # the attack being performed
 var chain := 0
 var chain_time := 0.0
@@ -121,7 +126,7 @@ func _ready() -> void:
 	model.add_child(body)
 	body.setup("hero", 0 if OS.has_feature("mobile") or OS.has_environment("WREN_LIGHT") else 1)
 	gait = Motion.new(body)
-	gait.style = {"slow": "walk", "mid": "jog", "fast": "run", "lean": 1.15, "still": 1.0, "swing": 0.42}
+	gait.style = {"slow": "walk", "mid": "stride", "fast": "run", "lean": 1.0, "still": 1.0, "swing": 0.42, "own": 0.75}
 	pose.resize(Person.N)
 	Person.stand(pose)
 	from_pose = pose.duplicate()
@@ -138,7 +143,7 @@ func rebuild_body() -> void:
 	model.add_child(body)
 	body.setup("hero", 0 if OS.has_feature("mobile") or OS.has_environment("WREN_LIGHT") else 1)
 	gait = Motion.new(body)
-	gait.style = {"slow": "walk", "mid": "jog", "fast": "run", "lean": 1.15, "still": 1.0, "swing": 0.42}
+	gait.style = {"slow": "walk", "mid": "stride", "fast": "run", "lean": 1.0, "still": 1.0, "swing": 0.42, "own": 0.75}
 
 
 func recompute() -> void:
@@ -292,7 +297,24 @@ func spend(x: float) -> void:
 	stamina_wait = 0.55
 
 
+## The world ticks 60 times a second; the screen may not. Everything seen of him (body, gear, camera) is worked
+## out afresh for every drawn frame, at the right moment between the last two ticks.
+func _process(delta: float) -> void:
+	if not is_inside_tree() or not body:
+		return
+	if global_position.distance_squared_to(p_now) > 1e-6:       # moved from outside: don't glide there
+		p_was = global_position
+		p_now = global_position
+	frac = clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	model.global_position = p_was.lerp(p_now, frac)
+	animate(delta)
+	place_gear()
+	draw_trail(trail_on, delta)
+
+
 func _physics_process(delta: float) -> void:
+	p_was = global_position
+	v_was = velocity
 	state_time += delta
 	invuln = maxf(invuln - delta, 0.0)
 	queued_time -= delta
@@ -349,10 +371,8 @@ func _physics_process(delta: float) -> void:
 		rally = maxf(rally - delta * 14.0, 0.0)
 
 	move_and_slide()
-	animate(delta)
-	place_gear()
-	var sharp: bool = state in ["attack", "finish"] and not move.is_empty() and state_time > float(move.hit[0]) - 0.05 and state_time < float(move.hit[1]) + 0.05
-	draw_trail(sharp, delta)
+	p_now = global_position
+	trail_on = state in ["attack", "finish"] and not move.is_empty() and state_time > float(move.hit[0]) - 0.05 and state_time < float(move.hit[1]) + 0.05
 
 
 func cam_relative(v: Vector2) -> Vector3:
@@ -974,7 +994,8 @@ func animate(delta: float) -> void:
 	var p := PackedFloat32Array()
 	p.resize(Person.N)
 	Person.stand(p)
-	var hv := Vector3(velocity.x, 0, velocity.z)
+	var st := maxf(0.0, state_time - (1.0 - frac) / Engine.physics_ticks_per_second)      # where this drawn frame falls between two ticks
+	var hv := Vector3(v_was.x, 0, v_was.z).lerp(Vector3(velocity.x, 0, velocity.z), frac)
 	speed_now = lerpf(speed_now, hv.length(), minf(1.0, 14.0 * delta))
 	var lv := model.global_basis.orthonormalized().inverse() * hv
 	var local := Vector2(lv.x, -lv.z)
@@ -991,7 +1012,16 @@ func animate(delta: float) -> void:
 				var going: float = gait.weight * smoothstep(1.2, 3.0, speed_now) * (1.0 - guard_up * 0.6)
 				if going > 0.0:
 					p = Person.mix(p, _posed(p, M.RUN), going)
-				gait.travel(p, local.normalized() * speed_now, delta, 1.0 - 0.55 * guard_up * (1.0 - run * 0.5), clampf((speed_now - 4.0) / 1.2, 0.0, 1.0), 0.0)
+				var free := 1.0 - 0.55 * guard_up * (1.0 - run * 0.5)
+				# arms swing with the stride; the blade rides with the hand instead of hanging still beside it
+				var pump := lerpf(0.45, 0.95, run) * (1.0 - guard_up * 0.55) * (1.0 - shield_amt)
+				var was_z := p[Person.RZ]
+				gait.travel(p, local.normalized() * speed_now, delta, free, clampf((speed_now - 4.5) / 1.1, 0.0, 1.0), pump)
+				var sway := (p[Person.RZ] - was_z) * 1.1 * going
+				var by := p[Person.BY]
+				var bz := p[Person.BZ]
+				p[Person.BY] = by * cos(sway) + bz * sin(sway)
+				p[Person.BZ] = bz * cos(sway) - by * sin(sway)
 				if gait.landed > 0:
 					main.sfx.play_at("step", global_position, randf_range(0.85, 1.15))
 			shield_amt = move_toward(shield_amt, 1.0 if shielding else 0.0, delta * 11.0)
@@ -1003,12 +1033,12 @@ func animate(delta: float) -> void:
 			if parry_time > 0.0:
 				p = Person.sample(M.PARRY, p, 0.42 - parry_time)
 			if state == "drink":
-				var q := Person.sample(M.DRINK, p, state_time)
+				var q := Person.sample(M.DRINK, p, st)
 				p = q
 			elif state == "aim":
 				pose_aim(p)
 			elif state == "throw" or held_bomb != null:
-				var w2 := smoothstep(0.10, 0.26, state_time) if state == "throw" else 0.0
+				var w2 := smoothstep(0.10, 0.26, st) if state == "throw" else 0.0
 				Person.set_pose(p, {"rx": lerpf(0.24, -0.05, w2), "ry": lerpf(0.10, 0.12, w2), "rz": lerpf(-0.10, 0.50, w2), "er": 0.6, "sw": lerpf(0.5, -0.4, w2), "hw": lerpf(-0.5, 0.3, w2), "gr": 0.6, "bx": 0.0, "by": 0.0, "bz": 0.0})
 			if not is_on_floor() and air_time > 0.08:
 				tuck = move_toward(tuck, 1.0, delta * 7.0)
@@ -1026,8 +1056,8 @@ func animate(delta: float) -> void:
 				p[Person.SP] += 0.12 * tuck
 		"heavy":
 			Person.set_pose(p, M.STANCE)
-			p = Motion.action("heavy", p, minf(state_time, move.hold), 9.0, 10.0)
-			p[Person.TWO] = smoothstep(0.05, 0.35, state_time)
+			p = Motion.action("heavy", p, minf(st, move.hold), 9.0, 10.0)
+			p[Person.TWO] = smoothstep(0.05, 0.35, st)
 			if charge > 0.0:
 				p[Person.RX] += randf_range(-0.004, 0.004) * charge
 				p[Person.RY] += randf_range(-0.004, 0.004) * charge
@@ -1035,28 +1065,28 @@ func animate(delta: float) -> void:
 		"attack", "finish":
 			Person.set_pose(p, M.STANCE)
 			if move.has("clip"):
-				p = Motion.action(move.clip, p, state_time, move.cancel, float(move.end) + 0.12)
+				p = Motion.action(move.clip, p, st, move.cancel, float(move.end) + 0.12)
 				if move.get("two", false):
-					p[Person.TWO] = smoothstep(0.0, 0.22, state_time) * (1.0 - smoothstep(float(move.cancel) - 0.05, move.end, state_time)) if move.name != "heavy" else 1.0 - smoothstep(float(move.cancel) - 0.05, move.end, state_time)
+					p[Person.TWO] = smoothstep(0.0, 0.22, st) * (1.0 - smoothstep(float(move.cancel) - 0.05, move.end, st)) if move.name != "heavy" else 1.0 - smoothstep(float(move.cancel) - 0.05, move.end, st)
 			else:
-				p = Person.sample(move.keys, p, state_time)
+				p = Person.sample(move.keys, p, st)
 		"step":
 			Person.set_pose(p, M.STANCE)
-			pose_step(p, state_time / STEP_TIME)
+			pose_step(p, st / STEP_TIME)
 		"roll":
 			Person.set_pose(p, M.CARRY)
-			p = Motion.action("roll", p, state_time, ROLL_TIME - 0.16, ROLL_TIME + 0.10)
+			p = Motion.action("roll", p, st, ROLL_TIME - 0.16, ROLL_TIME + 0.10)
 		"hurt":
 			Person.set_pose(p, M.STANCE)
-			p = Person.sample(M.HURT, p, state_time)
+			p = Person.sample(M.HURT, p, st)
 		"broken":
 			Person.set_pose(p, M.STANCE)
-			p = Person.sample(M.BROKEN, p, state_time)
+			p = Person.sample(M.BROKEN, p, st)
 		"rest":
 			Person.set_pose(p, M.SIT)
 		"dead":
 			Person.set_pose(p, M.STANCE)
-			p = Person.sample(M.DEATH, p, state_time)
+			p = Person.sample(M.DEATH, p, st)
 	if state not in ["move", "drink", "aim", "throw"]:
 		shield_amt = move_toward(shield_amt, 0.0, delta * 8.0)
 		tuck = 0.0
@@ -1127,9 +1157,10 @@ func feet_on_ground() -> void:
 		body.foot_ground = Vector2.ZERO
 		return
 	var b := model.global_basis.orthonormalized()
-	var y := global_position.y
-	var l: Vector3 = global_position + b * Vector3(-0.12 + pose[Person.LFX], 0, -pose[Person.LFZ])
-	var r: Vector3 = global_position + b * Vector3(0.12 + pose[Person.RFX], 0, -pose[Person.RFZ])
+	var at := model.global_position
+	var y := at.y
+	var l: Vector3 = at + b * Vector3(-0.12 + pose[Person.LFX], 0, -pose[Person.LFZ])
+	var r: Vector3 = at + b * Vector3(0.12 + pose[Person.RFX], 0, -pose[Person.RFZ])
 	body.foot_ground = body.foot_ground.lerp(Vector2(clampf(main.ground_y(l) - y, -0.25, 0.25), clampf(main.ground_y(r) - y, -0.25, 0.25)), 0.35)
 
 

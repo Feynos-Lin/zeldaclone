@@ -77,6 +77,16 @@ func setup(n: String, d: int = -1, tint: Color = Color.WHITE) -> void:
 				m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if String(m.name) in ["Brows", "Lashes", "Eyes"]:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		elif m.lod_bias > 100.0:
+			# hundreds of thousands of strands needn't be drawn again for every light: a thinned copy casts the shadow
+			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			var sh: MeshInstance3D = m.duplicate()
+			sh.name = "Shade"
+			sh.lod_bias = 0.12
+			sh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_SHADOWS_ONLY
+			m.get_parent().add_child(sh)
+			for i in m.mesh.get_surface_count():
+				sh.set_surface_override_material(i, m.get_surface_override_material(i))
 	_measure()
 	pose.resize(N)
 	stand(pose)

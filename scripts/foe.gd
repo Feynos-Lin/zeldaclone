@@ -60,7 +60,11 @@ var hurt_total := 0.0          # damage shown beside the bar
 var limp := 0.0
 var dead_t := 0.0
 var fell_back := true
-var skip := 0
+var p_was := Vector3.ZERO      # the last two ticks, for drawing smoothly between them
+var p_now := Vector3.ZERO
+var v_was := Vector3.ZERO
+var owed := 0.0                # time since the body was last posed
+var frac := 1.0
 
 
 func _ready() -> void:
@@ -152,7 +156,35 @@ func enter(s: String, blend: float = 0.18) -> void:
 
 # ------------------------------------------------------------------ thinking
 
+## Posing a body costs more than moving it: near ones every drawn frame, far or unseen ones less often.
+func pose_gap(d: float) -> float:
+	if state == "sleep" and fade >= 1.0:
+		return 0.5
+	var cam := get_viewport().get_camera_3d()
+	if d > 5.0 and cam and not cam.is_position_in_frustum(global_position + Vector3.UP * size) and not cam.is_position_in_frustum(global_position + Vector3.UP * 0.1):
+		return 0.12
+	return 0.0 if d < 16.0 else 0.03 if d < 28.0 else 0.08 if d < 50.0 else 0.3
+
+
+func _process(delta: float) -> void:
+	if body == null or main == null or main.player == null:
+		return
+	if global_position.distance_squared_to(p_now) > 1e-6:
+		p_was = global_position
+		p_now = global_position
+	frac = clampf(Engine.get_physics_interpolation_fraction(), 0.0, 1.0)
+	model.global_position = p_was.lerp(p_now, frac)
+	owed += delta
+	var d: float = global_position.distance_to(main.player.global_position)
+	if state == "dying" and dead_t >= 2.2 or owed < pose_gap(d):
+		return
+	animate(owed, d)
+	owed = 0.0
+
+
 func _physics_process(delta: float) -> void:
+	p_was = global_position
+	v_was = velocity
 	state_time += delta
 	t += delta
 	att_cd -= delta
@@ -186,8 +218,8 @@ func _physics_process(delta: float) -> void:
 	_ward(delta)
 	if d < 60.0 or state != "idle":
 		move_and_slide()
+	p_now = global_position
 	speed_now = lerpf(speed_now, Vector2(velocity.x, velocity.z).length(), minf(1.0, 10.0 * delta))
-	animate(delta, d)
 	groan_t -= delta
 	if groan_t <= 0.0 and state != "sleep":
 		groan_t = randf_range(5.0, 12.0) if not alert else randf_range(3.0, 7.0)
@@ -502,8 +534,7 @@ func _dying(delta: float) -> void:
 	velocity.y = velocity.y - GRAVITY * delta if not is_on_floor() else -1.0
 	if dead_t < 1.6:
 		move_and_slide()
-	if dead_t < 2.2:
-		animate(delta, 0.0)
+	p_now = global_position
 	if dead_t > 5.0:
 		position.y -= delta * 0.16
 	if dead_t > 8.5:
@@ -524,10 +555,6 @@ func animate(delta: float, d: float) -> void:
 	var dy := wrapf(B.yaw_of(face) - model.rotation.y, -PI, PI)
 	turn_v += (dy * 100.0 - turn_v * 20.0) * minf(delta, 0.04)
 	model.rotation.y = wrapf(model.rotation.y + turn_v * delta, -PI, PI)
-	skip += 1
-	if d > 55.0 and skip % 6 != 0 or d > 28.0 and skip % 2 != 0:
-		fade = minf(1.0, fade + delta / fade_time)
-		return
 	var p := PackedFloat32Array()
 	p.resize(Person.N)
 	Person.stand(p)
@@ -551,9 +578,10 @@ func animate(delta: float, d: float) -> void:
 	gait.plant(pose, mode, delta, 0.36 if state in WALKING else 0.20)
 	if state != "dying" and d < 30.0:
 		var b := model.global_basis.orthonormalized()
-		var y := global_position.y
-		var l: Vector3 = global_position + b * Vector3(-0.12 + pose[Person.LFX], 0, -pose[Person.LFZ]) * size
-		var r: Vector3 = global_position + b * Vector3(0.12 + pose[Person.RFX], 0, -pose[Person.RFZ]) * size
+		var at := model.global_position
+		var y := at.y
+		var l: Vector3 = at + b * Vector3(-0.12 + pose[Person.LFX], 0, -pose[Person.LFZ]) * size
+		var r: Vector3 = at + b * Vector3(0.12 + pose[Person.RFX], 0, -pose[Person.RFZ]) * size
 		body.foot_ground = Vector2(clampf(main.ground_y(l) - y, -0.25, 0.25), clampf(main.ground_y(r) - y, -0.25, 0.25)) / size
 	else:
 		body.foot_ground = Vector2.ZERO
@@ -567,7 +595,7 @@ func after_pose() -> void:
 
 func pose_state(p: PackedFloat32Array, delta: float) -> void:
 	if state in WALKING:
-		var v := model.global_basis.orthonormalized().inverse() * Vector3(velocity.x, 0, velocity.z) / size
+		var v := model.global_basis.orthonormalized().inverse() * Vector3(v_was.x, 0, v_was.z).lerp(Vector3(velocity.x, 0, velocity.z), frac) / size
 		gait.stand(p, 1.0 - gait.weight, delta)
 		gait.travel(p, Vector2(v.x, -v.z), delta, 0.35)
 
@@ -581,13 +609,18 @@ func walk_style() -> Dictionary:
 	return {"slow": s, "mid": "jog", "fast": "run", "lean": 0.7, "still": 2.2}
 
 
+## state_time at the moment being drawn.
+func seen_time() -> float:
+	return maxf(0.0, state_time - (1.0 - frac) / Engine.physics_ticks_per_second)
+
+
 func _keys(p: PackedFloat32Array) -> PackedFloat32Array:
 	match state:
 		"attack":
 			if not att.has("clip"):
-				return Person.sample(att.keys, p, state_time * tempo())
+				return Person.sample(att.keys, p, seen_time() * tempo())
 			var r: float = att.rate
-			var o := Motion.action(att.clip, p, state_time * tempo() * r, (float(att.end) - 0.45) * r, (float(att.end) + 0.10) * r)
+			var o := Motion.action(att.clip, p, seen_time() * tempo() * r, (float(att.end) - 0.45) * r, (float(att.end) + 0.10) * r)
 			o[Person.TWO] = p[Person.TWO]
 			o[Person.JAW] = p[Person.JAW]
 			if p[Person.TWO] < 0.5:        # the dead do it hunched and slack
@@ -600,10 +633,10 @@ func _keys(p: PackedFloat32Array) -> PackedFloat32Array:
 				o[Person.BY] = 0.0
 				o[Person.BZ] = 0.0
 			return o
-		"hurt": return Person.sample(M.HURT, p, state_time)
-		"broken": return Person.sample(M.BROKEN, p, minf(state_time, 1.6) if state_time < 1.6 else 1.1 + absf(fposmod(state_time, 1.0) - 0.5))
+		"hurt": return Person.sample(M.HURT, p, seen_time())
+		"broken": return Person.sample(M.BROKEN, p, minf(seen_time(), 1.6) if seen_time() < 1.6 else 1.1 + absf(fposmod(seen_time(), 1.0) - 0.5))
 		"held": return Person.sample(M.BROKEN, p, 1.1)
-		"rise": return Person.sample(M.RISE, p, state_time)
+		"rise": return Person.sample(M.RISE, p, seen_time())
 		"sleep": return Person.sample(M.RISE, p, 0.0)
-		"dying": return Person.sample(M.FALL_BACK if fell_back else M.DEATH, p, state_time)
+		"dying": return Person.sample(M.FALL_BACK if fell_back else M.DEATH, p, seen_time())
 	return p

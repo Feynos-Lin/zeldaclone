@@ -252,9 +252,9 @@ func die(dir: Vector3) -> void:
 func _keys(p: PackedFloat32Array) -> PackedFloat32Array:
 	match state:
 		"asleep": return Person.sample(M.W_WAKE, p, 0.0)
-		"waking": return Person.sample(M.W_WAKE, p, state_time)
-		"change": return Person.sample([[0.0, {}], [0.7, {"sp": 0.55, "py": -0.24, "hp": 0.4}], [1.3, {"sp": -0.30, "hp": -0.45, "py": -0.03, "ry": 0.10, "rz": 0.20, "by": 0.95, "bx": 0.2, "bz": 0.2, "jaw": 0.5}], [2.0, {"sp": -0.34}], [2.6, M.W_BACK]], p, state_time)
-		"broken": return Person.sample([[0.0, {}], [0.3, {"sp": -0.2, "py": -0.12}], [0.8, {"py": -0.43, "sp": 0.55, "hp": 0.5, "lfz": 0.26, "rfz": -0.42, "rfp": 1.1, "rx": -0.12, "ry": -0.20, "rz": 0.34, "bx": 0.0, "by": -1.0, "bz": 0.05}], [3.0, {"sp": 0.6}]], p, state_time)
+		"waking": return Person.sample(M.W_WAKE, p, seen_time())
+		"change": return Person.sample([[0.0, {}], [0.7, {"sp": 0.55, "py": -0.24, "hp": 0.4}], [1.3, {"sp": -0.30, "hp": -0.45, "py": -0.03, "ry": 0.10, "rz": 0.20, "by": 0.95, "bx": 0.2, "bz": 0.2, "jaw": 0.5}], [2.0, {"sp": -0.34}], [2.6, M.W_BACK]], p, seen_time())
+		"broken": return Person.sample([[0.0, {}], [0.3, {"sp": -0.2, "py": -0.12}], [0.8, {"py": -0.43, "sp": 0.55, "hp": 0.5, "lfz": 0.26, "rfz": -0.42, "rfp": 1.1, "rx": -0.12, "ry": -0.20, "rz": 0.34, "bx": 0.0, "by": -1.0, "bz": 0.05}], [3.0, {"sp": 0.6}]], p, seen_time())
 		"held": return Person.sample([[0.0, {"py": -0.43, "sp": 0.55, "hp": 0.5, "lfz": 0.26, "rfz": -0.42, "rfp": 1.1, "rx": -0.12, "ry": -0.20, "rz": 0.34, "bx": 0.0, "by": -1.0, "bz": 0.05}]], p, 0.0)
 	return super._keys(p)
 
