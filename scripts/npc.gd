@@ -145,7 +145,7 @@ func _process(delta: float) -> void:
 	if who != "guard":
 		gait.stand(q, {"child": 1.5, "lady": 0.8}.get(who, 1.0), delta)
 		gait.plant(q, 2, delta, 0.34)
-	var bl := 0.45 if fposmod(t, 3.7) < 0.11 else 0.0
+	var bl := 0.45 if fposmod(t, 3.7) < 0.11 else 0.11
 	body.extra["orbicularis03.L"] = Quaternion(Vector3.RIGHT, bl)
 	body.extra["orbicularis03.R"] = Quaternion(Vector3.RIGHT, bl)
 	body.apply(q)

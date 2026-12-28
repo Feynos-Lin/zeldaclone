@@ -11,6 +11,7 @@ const ARMS := [Person.RX, Person.RY, Person.RZ, Person.LX, Person.LY, Person.LZ,
 
 static var gaits := {}
 static var idles := {}
+static var moves := {}           # whole recorded actions: name -> {d, rows, fwd, n}
 
 var body                         # Person
 var phase := 0.0
@@ -57,6 +58,9 @@ static func load_data() -> void:
 			for c in n:
 				mean[c] += d[i * n + c] / M
 		gaits[name] = {"T": g.T, "V": absf(g.V) if absf(g.V) > absf(g.S) else absf(g.S), "cl": g.cl, "cr": g.cr, "d": d, "mean": mean, "n": n}
+	for name in j.get("moves", {}):
+		var d := PackedFloat32Array(j.moves[name].d)
+		moves[name] = {"d": d, "rows": d.size() / n, "fwd": j.moves[name].fwd, "n": n}
 	for name in j.idles:
 		var d := PackedFloat32Array(j.idles[name].d)
 		var rows := d.size() / n
@@ -84,6 +88,24 @@ static func _at(g: Dictionary, ph: float, c: int) -> float:
 	return lerpf(d[(i % M) * n + c], d[((i + 1) % M) * n + c], f)
 
 
+## A recorded action at time `t`, easing back into the pose `base` between `rel` and `end`.
+static func action(name: String, base: PackedFloat32Array, t: float, rel: float, end: float) -> PackedFloat32Array:
+	load_data()
+	var g: Dictionary = moves[name]
+	var n: int = g.n
+	var d: PackedFloat32Array = g.d
+	var x := clampf(t * 60.0, 0.0, float(int(g.rows) - 1) - 0.001)
+	var i := int(x)
+	var f := x - i
+	var o := base.duplicate()
+	var w := 1.0 - smoothstep(rel, end, t)
+	for c in n:
+		if c == Person.JAW:
+			continue
+		o[c] = lerpf(base[c], lerpf(d[i * n + c], d[(i + 1) * n + c], f), w)
+	return o
+
+
 ## Standing: small real movements of the trunk and arms, weight drifting from leg to leg.
 func stand(p: PackedFloat32Array, amount: float, delta: float) -> void:
 	t += delta
@@ -101,7 +123,7 @@ func stand(p: PackedFloat32Array, amount: float, delta: float) -> void:
 		var i := mini(int(x), int(g.rows) - 2)
 		var f := x - i
 		for c in TRUNK + ARMS.slice(0, 6) + [Person.HP, Person.HW, Person.HR]:
-			p[c] += (lerpf(d[i * n + c], d[(i + 1) * n + c], f) - g.mean[c]) * float(r[1]) * am * 1.6
+			p[c] += (lerpf(d[i * n + c], d[(i + 1) * n + c], f) - g.mean[c]) * float(r[1]) * am * (0.55 if c in [Person.HP, Person.HR] else 1.5)
 	hip_t -= delta
 	if hip_t <= 0.0:
 		hip_t = randf_range(4.0, 10.0)
@@ -123,8 +145,10 @@ func stand(p: PackedFloat32Array, amount: float, delta: float) -> void:
 
 ## Adds walking or running to pose `p`. `v` is the velocity in the person's own directions (x right,
 ## y forward) in m/s at size 1. `loose` 1: trunk and arms swing as recorded, 0: held as they are in `p`.
-func travel(p: PackedFloat32Array, v: Vector2, delta: float, loose := 1.0, sprint := 0.0) -> void:
+func travel(p: PackedFloat32Array, v: Vector2, delta: float, loose := 1.0, sprint := 0.0, arms := -1.0) -> void:
 	landed = 0
+	if arms < 0.0:
+		arms = loose
 	var acc := (v - vel) / maxf(delta, 0.004)
 	vel = v
 	lean = lean.lerp(acc.limit_length(14.0), 1.0 - exp(-9.0 * delta))
@@ -217,7 +241,7 @@ func travel(p: PackedFloat32Array, v: Vector2, delta: float, loose := 1.0, sprin
 	p[Person.PZ] = lerpf(p[Person.PZ], -dx * sw + dz * cw, e)
 	p[Person.PY] = lerpf(p[Person.PY], m[Person.PY] - 0.012, e)
 	# trunk: the recorded sway around a lean that suits the pace
-	var fwd: float = (lerpf(lerpf(0.02, 0.10, a), 0.19, a * b) * (1.0 - back)) * float(style.lean)
+	var fwd: float = (lerpf(lerpf(0.04, 0.15, a), 0.26, a * b) * (1.0 - back)) * float(style.lean)
 	var base := {Person.PP: fwd * 0.45, Person.SP: 0.03 + fwd * 0.65}
 	var hold := lerpf(0.55, 1.0, loose)
 	for c in TRUNK:
@@ -228,9 +252,10 @@ func travel(p: PackedFloat32Array, v: Vector2, delta: float, loose := 1.0, sprin
 	p[Person.SW] -= hips * e * 0.92
 	for c in ARMS:
 		if c >= Person.QRX:
-			p[c] = lerpf(p[c], m[c], e * loose)
+			p[c] = lerpf(p[c], m[c], e * arms)
 		else:
-			p[c] = lerpf(p[c], lerpf(p[c] + (m[c] - mean[c]) * 0.30, m[c], loose), e)
+			# whoever carries something heavy swings it less than an empty hand
+			p[c] = lerpf(p[c], lerpf(p[c] + (m[c] - mean[c]) * float(style.get("swing", 0.30)), m[c], arms), e)
 	# eyes stay on the horizon while everything under them moves
 	p[Person.HP] = lerpf(p[Person.HP], -(p[Person.PP] + p[Person.SP]) * 0.80, e * 0.9)
 	p[Person.HR] = lerpf(p[Person.HR], -(p[Person.PR] + p[Person.SR]) * 0.65, e)
@@ -252,6 +277,52 @@ func _leans(p: PackedFloat32Array, delta: float) -> void:
 	p[Person.PR] += clampf(bank, -0.17, 0.17) * k
 	p[Person.SR] += clampf(bank, -0.17, 0.17) * 0.35 * k
 	p[Person.HW] += clampf(-rate * 0.05, -0.35, 0.35) * (1.0 - absf(signf(p[Person.TWO])))      # look where you're going to turn
+
+
+## Things have weight: hands, blade and chest trail a little behind where they're meant to be, sag as each
+## foot lands, and swing on when he stops. `amount` 0 only keeps track, 1 is full weight.
+const HEFT := {Person.RX: [15.0, 0.62], Person.RY: [15.0, 0.55], Person.RZ: [15.0, 0.62], Person.LX: [16.0, 0.66], Person.LY: [16.0, 0.60], Person.LZ: [16.0, 0.66],
+	Person.BX: [12.0, 0.55], Person.BY: [12.0, 0.50], Person.BZ: [12.0, 0.55], Person.SP: [17.0, 0.60], Person.SR: [15.0, 0.62], Person.SW: [16.0, 0.75], Person.HP: [16.0, 0.70], Person.PY: [24.0, 0.62]}
+var hx := {}
+var hv := {}
+
+
+func heft(p: PackedFloat32Array, amount: float, delta: float) -> void:
+	if hx.is_empty() or delta <= 0.0:
+		for c in HEFT:
+			hx[c] = p[c]
+			hv[c] = 0.0
+		return
+	if landed > 0 and amount > 0.0:
+		var i := clampf(vel.length() / 4.0, 0.25, 1.35)
+		hv[Person.PY] -= 0.42 * i
+		hv[Person.SP] += 0.75 * i
+		hv[Person.RY] -= 0.80 * i
+		hv[Person.LY] -= 0.62 * i
+		hv[Person.BY] -= 1.7 * i
+		hv[Person.HP] += 0.40 * i
+		hv[Person.SR] += (0.45 if landed == 1 else -0.45) * i
+	hv[Person.RZ] -= lean.y * 0.055 * delta * 60.0 * 0.25
+	hv[Person.LZ] -= lean.y * 0.045 * delta * 60.0 * 0.25
+	hv[Person.RX] -= lean.x * 0.055 * delta * 60.0 * 0.25
+	hv[Person.LX] -= lean.x * 0.045 * delta * 60.0 * 0.25
+	var n := maxi(1, ceili(delta / 0.009))
+	var h := delta / n
+	for c in HEFT:
+		var w: float = HEFT[c][0]
+		var z: float = HEFT[c][1]
+		var was: float = hx[c]
+		var x: float = was
+		var v: float = hv[c]
+		for s in n:
+			v += ((p[c] - x) * w * w - 2.0 * z * w * v) * h
+			x += v * h
+		if amount <= 0.0:
+			v = clampf((p[c] - was) / delta, -4.0, 4.0)
+			x = p[c]
+		hx[c] = x
+		hv[c] = v
+		p[c] = lerpf(p[c], x, amount)
 
 
 ## Holds feet where they were set down. mode 0: free (air, rolls), 1: by the stride, 2: planted, stepping when they must.
@@ -338,7 +409,7 @@ func plant(p: PackedFloat32Array, mode: int, delta: float, quick := 0.27) -> voi
 				var r := Vector2(p[o] - p[Person.PX], p[o + 2] - p[Person.PZ]).length()
 				var up := p[o + 1] + maxf(sin(p[o + 3]), 0.0) * 0.075
 				room = minf(room, sqrt(maxf(0.04, 0.748 - r * r)) - 0.863 + up)
-		sink = lerpf(sink, maxf(p[Person.PY] - room, 0.0), 1.0 - exp(-22.0 * delta))
+		sink = lerpf(sink, clampf(p[Person.PY] - room, 0.0, 0.06), 1.0 - exp(-22.0 * delta))
 	else:
 		sink = lerpf(sink, 0.0, 1.0 - exp(-12.0 * delta))
 	p[Person.PY] -= sink

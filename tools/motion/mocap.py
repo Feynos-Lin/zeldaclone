@@ -77,3 +77,6 @@ if __name__=='__main__':
     import sys
     for n in sys.argv[2:]:
         c=Clip(find(sys.argv[1],n)); cs=cycles(c); print(n,f'{c.N*c.dt:.1f}s k={c.k:.3f}',' '.join(f'[{a}-{b} T{(b-a)*c.dt:.2f} v{v:.2f} turn{w:.2f} var{q:.2f} err{loop(c,a,b)[4]:.2f}]' for a,b,v,w,q in cs[:7]))
+def blade(c,O,yaw,tilt=.45):
+    """where a weapon in the right fist points, from the hand's own rotation"""
+    H=rot(1,np.broadcast_to(yaw,(c.N,)).astype(float)).transpose(0,2,1); Y=rot(1,O[:,4]+O[:,7]); v=np.array([-tilt,0,np.sqrt(1-tilt**2)]); O[:,I['bx']:I['bx']+3]=(Y@(H@(c.g['RightHand']@v)[...,None]))[...,0]*[-1,1,1]

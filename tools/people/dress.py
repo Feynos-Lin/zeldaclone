@@ -246,4 +246,4 @@ def visible_body(P):
     if P.n=='wenna': k|=(r['foot']>.3)|((r['leg']>.5)&(b.v[:,1]<.42))
     return k
 if __name__=='__main__':
-    import pickle; bpy.ops.wm.read_factory_settings(use_empty=True); P,D=make(sys.argv[1]); pickle.dump({k:(m.v,m.f,t) for k,(m,t) in D.items()},open(f'd_{sys.argv[1]}.pkl','wb'))
+    import pickle; bpy.ops.wm.read_factory_settings(use_empty=True); P,D=make(sys.argv[1]); pickle.dump({k:(m.v,m.f,t) for k,(m,t) in D.items()},open(f'base_d_{sys.argv[1]}.pkl','wb'))

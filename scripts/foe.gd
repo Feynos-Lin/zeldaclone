@@ -429,8 +429,8 @@ func take_hit(dmg: float, dir: Vector3, stagger: float = 14.0) -> String:
 	hp -= dmg
 	shown = 5.0
 	hurt_total += dmg
-	flash = 0.09
-	body.set_glow(Color(1.0, 0.25, 0.12), 0.35)
+	flash = 0.05
+	body.set_glow(Color(1.0, 0.75, 0.6), 0.035)
 	main.sfx.play_at("hit", global_position, randf_range(0.9, 1.1))
 	knock = dir.normalized() * clampf(stagger * 0.16, 0.5, 4.5) / size
 	posture += stagger
@@ -487,7 +487,7 @@ func die(dir: Vector3) -> void:
 	hp = 0.0
 	fell_back = face.dot(dir) < 0.2
 	enter("dying", 0.08)
-	velocity = dir.normalized() * 1.6
+	velocity = dir.normalized() * 1.0
 	velocity.y = 0.0
 	collision_layer = 0
 	collision_mask = 1 | 4
@@ -497,8 +497,8 @@ func die(dir: Vector3) -> void:
 
 func _dying(delta: float) -> void:
 	dead_t += delta
-	velocity.x = move_toward(velocity.x, 0.0, 3.5 * delta)
-	velocity.z = move_toward(velocity.z, 0.0, 3.5 * delta)
+	velocity.x = move_toward(velocity.x, 0.0, 8.0 * delta)
+	velocity.z = move_toward(velocity.z, 0.0, 8.0 * delta)
 	velocity.y = velocity.y - GRAVITY * delta if not is_on_floor() else -1.0
 	if dead_t < 1.6:
 		move_and_slide()
@@ -547,6 +547,7 @@ func animate(delta: float, d: float) -> void:
 		mode = 0
 	elif state in WALKING and gait.weight > 0.35:
 		mode = 1
+	gait.heft(pose, 0.85 if state in WALKING or state in ["hurt", "broken"] else 0.0, delta)
 	gait.plant(pose, mode, delta, 0.36 if state in WALKING else 0.20)
 	if state != "dying" and d < 30.0:
 		var b := model.global_basis.orthonormalized()
@@ -582,7 +583,23 @@ func walk_style() -> Dictionary:
 
 func _keys(p: PackedFloat32Array) -> PackedFloat32Array:
 	match state:
-		"attack": return Person.sample(att.keys, p, state_time * tempo())
+		"attack":
+			if not att.has("clip"):
+				return Person.sample(att.keys, p, state_time * tempo())
+			var r: float = att.rate
+			var o := Motion.action(att.clip, p, state_time * tempo() * r, (float(att.end) - 0.45) * r, (float(att.end) + 0.10) * r)
+			o[Person.TWO] = p[Person.TWO]
+			o[Person.JAW] = p[Person.JAW]
+			if p[Person.TWO] < 0.5:        # the dead do it hunched and slack
+				o[Person.SP] += 0.20
+				o[Person.HP] -= 0.12
+				o[Person.SR] += 0.06
+				o[Person.GR] = 0.45
+				o[Person.GL] = 0.45
+				o[Person.BX] = 0.0
+				o[Person.BY] = 0.0
+				o[Person.BZ] = 0.0
+			return o
 		"hurt": return Person.sample(M.HURT, p, state_time)
 		"broken": return Person.sample(M.BROKEN, p, minf(state_time, 1.6) if state_time < 1.6 else 1.1 + absf(fposmod(state_time, 1.0) - 0.5))
 		"held": return Person.sample(M.BROKEN, p, 1.1)

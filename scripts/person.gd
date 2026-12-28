@@ -19,6 +19,7 @@ const HAIR := {     # how much of the swing the tips take, and about how long it
 static var _scenes := {}
 static var _mats := {}
 static var _kinds := {}
+static var _tiles := {}
 static var detail := 1        # 0 light models, 1 full models (set by the Graphics menu)
 
 var who := ""
@@ -66,6 +67,8 @@ func setup(n: String, d: int = -1, tint: Color = Color.WHITE) -> void:
 	for m: MeshInstance3D in inst.find_children("*", "MeshInstance3D", true, false):
 		m.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		m.extra_cull_margin = 1.0
+		# hair and brows are thousands of thin strands: simplifying them tears holes in them
+		m.lod_bias = 1000.0 if String(m.name).to_lower().contains("hair") or String(m.name) in ["Brows", "Lashes", "Beard"] else 3.0
 		for i in m.mesh.get_surface_count():
 			var mt := material_for(m.mesh.surface_get_material(i).resource_name.get_slice(".", 0), n, d, tint)
 			m.set_surface_override_material(i, mt)
@@ -99,7 +102,7 @@ static func _tex(p: String) -> Texture2D:
 static func material_for(kind: String, n: String, d: int, tint: Color) -> Material:
 	if _kinds.is_empty():
 		_kinds = JSON.parse_string(FileAccess.get_file_as_string("res://assets/people/materials.json"))
-	var key := "%s|%s|%d|%s" % [kind, n if kind in ["skin", "eye", "hair", "brow", "beard", "lash"] else "", d, tint.to_html()]
+	var key := "%s|%s|%d|%s" % [kind, n if kind in ["skin", "eye", "hair", "brow", "beard", "lash"] else n.left(4), d, tint.to_html()]
 	var own := n.begins_with("dead") or n == "warden" or n == "hero" or kind == "hair"   # these flash and burn, so they need their own copies
 	if not own and _mats.has(key):
 		return _mats[key]
@@ -111,6 +114,34 @@ static func material_for(kind: String, n: String, d: int, tint: Color) -> Materi
 		h.set_shader_parameter("alb", _tex("res://assets/people/tex/%s_%s.png" % [n, kind]))
 		h.set_shader_parameter("shine", 1.0 if kind == "hair" else 0.25)
 		out = h
+	elif kind == "skin":
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://shaders/skin.gdshader")
+		sm.set_shader_parameter("alb", _tex(dir + n + "_skin_a.jpg"))
+		sm.set_shader_parameter("nrm", _tex(dir + n + "_skin_n.jpg"))
+		sm.set_shader_parameter("rough_t", _tex(dir + n + "_skin_r.jpg"))
+		sm.set_shader_parameter("pores", _tex("res://assets/people/tex/pores_n.jpg"))
+		sm.set_shader_parameter("wear", _tex("res://assets/people/tex/wear.png"))
+		var pale := 0.70 if n in ["lady", "wenna"] else 0.78
+		sm.set_shader_parameter("tint", Color(pale, pale * 0.97, pale * 0.95))
+		sm.set_shader_parameter("dirt", {"hero": 0.62, "guard": 0.55, "lady": 0.22, "child": 0.62, "tamsin": 0.40, "wenna": 0.12, "dorran": 0.85, "hobb": 0.70}.get(n, 0.95))
+		out = sm
+	elif kind not in ["eye", "lash"]:
+		var fab: String = _kinds.get(kind, "linen")
+		if _tiles.is_empty():
+			_tiles = JSON.parse_string(FileAccess.get_file_as_string("res://assets/people/tiles.json"))
+		var g := ShaderMaterial.new()
+		g.shader = load("res://shaders/gear.gdshader")
+		g.set_shader_parameter("alb", _tex("res://assets/people/tex/%s_a.jpg" % kind))
+		g.set_shader_parameter("nrm", _tex("res://assets/people/tex/%s_n.jpg" % fab))
+		g.set_shader_parameter("rme", _tex("res://assets/people/tex/%s_r.jpg" % fab))
+		g.set_shader_parameter("wear", _tex("res://assets/people/tex/wear.png"))
+		g.set_shader_parameter("crease", _tex("res://assets/people/tex/crease_n.png"))
+		g.set_shader_parameter("tile", float(_tiles.get(kind, 0.15)))
+		g.set_shader_parameter("kind", {"wool": 0, "linen": 0, "leather": 1, "steel": 2, "mail": 2, "rust": 2}.get(fab, 3))
+		g.set_shader_parameter("tint", Color(0.84, 0.84, 0.84) * tint)
+		g.set_shader_parameter("dirt", {"hero": 1.0, "guard": 0.75, "lady": 0.6, "child": 1.0, "wenna": 0.15}.get(n, 1.0))
+		out = g
 	else:
 		var m := StandardMaterial3D.new()
 		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
@@ -120,17 +151,6 @@ static func material_for(kind: String, n: String, d: int, tint: Color) -> Materi
 		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
 		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
 		match kind:
-			"skin":
-				m.albedo_texture = _tex(dir + n + "_skin_a.jpg")
-				m.normal_texture = _tex(dir + n + "_skin_n.jpg")
-				m.roughness_texture = _tex(dir + n + "_skin_r.jpg")
-				m.metallic = 0.0
-				m.albedo_color = Color(0.86, 0.84, 0.83) * (0.80 if n in ["lady", "wenna"] else 1.0)
-				m.albedo_color.a = 1.0
-				m.metallic_specular = 0.42
-				m.subsurf_scatter_enabled = true
-				m.subsurf_scatter_strength = 0.22
-				m.subsurf_scatter_skin_mode = true
 			"eye":
 				m.albedo_texture = _tex("res://assets/people/tex/%s_eye_a.png" % n)
 				m.normal_enabled = false
@@ -151,21 +171,6 @@ static func material_for(kind: String, n: String, d: int, tint: Color) -> Materi
 				m.metallic = 0.0
 				m.roughness = 0.6
 				m.cull_mode = BaseMaterial3D.CULL_DISABLED
-			_:
-				var fab: String = _kinds.get(kind, "linen")
-				m.albedo_texture = _tex("res://assets/people/tex/%s_a.jpg" % kind)
-				m.normal_texture = _tex("res://assets/people/tex/%s_n.jpg" % fab)
-				m.roughness_texture = _tex("res://assets/people/tex/%s_r.jpg" % fab)
-				m.metallic_texture = _tex("res://assets/people/tex/%s_r.jpg" % fab)
-				m.vertex_color_use_as_albedo = true
-				m.normal_scale = 0.8
-				if fab in ["wool", "linen"]:
-					m.albedo_color = Color(0.80, 0.80, 0.80) * tint
-					m.albedo_color.a = 1.0
-					m.rim_enabled = true
-					m.rim = 0.10
-					m.rim_tint = 0.9
-					m.metallic_specular = 0.25
 		out = m
 	if not own:
 		_mats[key] = out
@@ -175,10 +180,9 @@ static func material_for(kind: String, n: String, d: int, tint: Color) -> Materi
 ## Brief white-hot flash or a slow burn-away tint on everything they wear.
 func set_glow(c: Color, energy: float) -> void:
 	for m in mats:
-		if m is StandardMaterial3D and not (m as StandardMaterial3D).clearcoat_enabled:
-			(m as StandardMaterial3D).emission_enabled = energy > 0.001
-			(m as StandardMaterial3D).emission = c
-			(m as StandardMaterial3D).emission_energy_multiplier = energy
+		if m is ShaderMaterial:
+			(m as ShaderMaterial).set_shader_parameter("glow", c)
+			(m as ShaderMaterial).set_shader_parameter("glow_amt", energy)
 
 
 # ------------------------------------------------------------------ measuring the rig

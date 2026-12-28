@@ -1,7 +1,7 @@
 import sys; sys.path.insert(0,__import__('os').path.dirname(__import__('os').path.abspath(__file__)))
 from outfit import *
 import ctypes, cv2
-L=ctypes.CDLL('/home/claude/people/ras.so'); fp=lambda a:a.ctypes.data_as(ctypes.c_void_p)
+L=ctypes.CDLL(__import__('os').path.join(__import__('os').path.dirname(__import__('os').path.abspath(__file__)),'ras.so')); fp=lambda a:a.ctypes.data_as(ctypes.c_void_p)
 def C(*c): c=np.array(c,float); return np.where(c>.04045,((c+.055)/1.055)**2.4,c/12.92).astype(np.float32)   # sRGB -> linear
 SKIN=dict(hero=dict(base=C(.80,.60,.49),red=.55,age=.0,freck=.35,stub=0.,brow=C(.27,.165,.09),iris=C(.23,.13,.065)),
           guard=dict(base=C(.74,.54,.44),red=.9,age=1.,freck=.5,stub=.85,brow=C(.46,.43,.40),iris=C(.36,.24,.13)),

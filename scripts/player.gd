@@ -20,7 +20,7 @@ const GRAVITY := 22.0
 const JUMP_SPEED := 5.4
 const PERFECT := 0.20            # seconds after raising the shield that count as a perfect guard
 const CHARGE_FULL := 0.95
-const ROLL_TIME := 0.66
+const ROLL_TIME := 0.86
 const STEP_TIME := 0.42
 
 var main
@@ -89,6 +89,7 @@ var air_time := 0.0
 var land_dip := 0.0
 var gait                          # Motion
 var turn_v := 0.0
+var swung := false
 var pose_v := PackedFloat32Array()
 var speed_now := 0.0
 var step_sound := 0
@@ -118,8 +119,9 @@ func _ready() -> void:
 	add_child(model)
 	body = Person.new()
 	model.add_child(body)
-	body.setup("hero")
+	body.setup("hero", 0 if OS.has_feature("mobile") or OS.has_environment("WREN_LIGHT") else 1)
 	gait = Motion.new(body)
+	gait.style = {"slow": "walk", "mid": "jog", "fast": "run", "lean": 1.15, "still": 1.0, "swing": 0.42}
 	pose.resize(Person.N)
 	Person.stand(pose)
 	from_pose = pose.duplicate()
@@ -134,8 +136,9 @@ func rebuild_body() -> void:
 	body.queue_free()
 	body = Person.new()
 	model.add_child(body)
-	body.setup("hero")
+	body.setup("hero", 0 if OS.has_feature("mobile") or OS.has_environment("WREN_LIGHT") else 1)
 	gait = Motion.new(body)
+	gait.style = {"slow": "walk", "mid": "jog", "fast": "run", "lean": 1.15, "still": 1.0, "swing": 0.42}
 
 
 func recompute() -> void:
@@ -230,7 +233,7 @@ func place_gear() -> void:
 		nock_arrow.global_transform = Transform3D(bb, hand + bb.z * (0.3 + 0.18 * draw) + bb.x * 0.02)
 	else:
 		var sp: Transform3D = body.bone_xform("spine01")
-		bow_node.global_transform = sp * Transform3D(Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, 0.55), Vector3(0.0, -0.10, 0.17))
+		bow_node.global_transform = sp * Transform3D(Basis(Vector3.UP, PI * 0.5) * Basis(Vector3.RIGHT, 0.55), Vector3(0.0, -0.10, 0.125))
 	if held_bomb != null:
 		held_bomb.global_position = g.origin + Vector3(0, 0.09, 0)
 	flask.visible = state == "drink" and state_time > 0.15 and state_time < 1.35
@@ -255,7 +258,7 @@ func draw_trail(on: bool, delta: float) -> void:
 	for t in trail_pts:
 		im.surface_set_color(Color(0.8, 0.86, 1.0, 0.0))
 		im.surface_add_vertex(t[0])
-		im.surface_set_color(Color(0.8, 0.86, 1.0, 0.16 * t[2] * t[2]))
+		im.surface_set_color(Color(0.8, 0.86, 1.0, 0.06 * t[2] * t[2]))
 		im.surface_add_vertex(t[1])
 	im.surface_end()
 
@@ -454,7 +457,7 @@ func act(dir: Vector3) -> bool:
 			if held_bomb != null:
 				return false
 			charge = 0.0
-			enter("heavy", 0.10)
+			enter("heavy", 0.16)
 			move = M.HEAVY
 			return true
 		"dodge":
@@ -506,14 +509,17 @@ func state_move(dir: Vector3, frozen: bool, delta: float) -> void:
 	if locked and not sprinting and dir.dot(facing) < -0.3:
 		top = minf(top, 2.1)       # nobody runs backwards
 	var want := dir * top
+	if not locked and is_on_floor() and dir.length() > 0.1:
+		# he runs where he's facing and has to come round, so turns are arcs and a turn-about costs a beat
+		want = facing * top * dir.length() * clampf(facing.dot(dir.normalized()) * 1.15 + 0.10, 0.12, 1.0)
 	# it takes a step or two to get going and to pull up
-	var acc := (15.0 if want.length() > 0.1 else 17.0) if is_on_floor() else 6.0
+	var acc := (13.0 if want.length() > 0.1 else 14.0) if is_on_floor() else 6.0
 	velocity.x = move_toward(velocity.x, want.x, acc * delta)
 	velocity.z = move_toward(velocity.z, want.z, acc * delta)
 	if locked and not sprinting:
 		turn_to(to_target(), 11.0, delta)
 	elif dir.length() > 0.1:
-		turn_to(dir, 10.0, delta)
+		turn_to(dir, lerpf(8.5, 5.2, clampf(speed_now / SPRINT, 0.0, 1.0)), delta)
 	if frozen:
 		queued = ""
 		return
@@ -543,12 +549,12 @@ func state_move(dir: Vector3, frozen: bool, delta: float) -> void:
 func start_attack(m: Dictionary) -> void:
 	move = m
 	struck = []
-	enter("attack", 0.08)
+	enter("attack", 0.13)
 	charge = 0.0
 	spend(m.cost)
 	if has_target() and to_target().length() < 6.0:
 		facing = to_target().normalized()
-	main.sfx.play("swing", randf_range(0.92, 1.06))
+	swung = false
 
 
 func root_motion(delta: float) -> void:
@@ -565,6 +571,9 @@ func root_motion(delta: float) -> void:
 
 func state_attack(dir: Vector3, delta: float) -> void:
 	root_motion(delta)
+	if not swung and state_time > float(move.hit[0]) - 0.06:
+		swung = true
+		main.sfx.play("swing", randf_range(0.86, 1.0))
 	if state_time < float(move.hit[0]) - 0.04:      # can still aim during the wind-up
 		if has_target():
 			turn_to(to_target(), 7.0, delta)
@@ -720,7 +729,7 @@ func state_dodge(dir: Vector3) -> void:
 
 
 func dodging() -> bool:
-	return state == "roll" and state_time > 0.03 and state_time < 0.42 or state == "step" and state_time > 0.02 and state_time < 0.28
+	return state == "roll" and state_time > 0.03 and state_time < 0.46 or state == "step" and state_time > 0.02 and state_time < 0.28
 
 
 # ------------------------------------------------------------------ being hit
@@ -974,16 +983,15 @@ func animate(delta: float) -> void:
 	match state:
 		"move", "drink", "aim", "throw":
 			Person.set_pose(p, M.CARRY)
-			if fight and not sprinting:
-				p = Person.mix(p, _posed(p, M.STANCE), clampf(main.danger if not has_target() else 1.0, 0.0, 1.0) * (1.0 - run * 0.55))
-			var loose := 1.0 - (0.85 if fight and not sprinting else 0.0) * (1.0 - run * 0.35)
+			var guard_up := clampf(main.danger if not has_target() else 1.0, 0.0, 1.0) if fight and not sprinting else 0.0
+			if guard_up > 0.0:
+				p = Person.mix(p, _posed(p, M.STANCE), guard_up * (1.0 - run * 0.55))
 			if is_on_floor() or air_time < 0.1:
-				gait.stand(p, (1.0 - gait.weight) * (0.35 if fight else 1.0), delta)
-				gait.travel(p, local.normalized() * speed_now, delta, loose, clampf((speed_now - 4.0) / 1.2, 0.0, 1.0))
-				if loose > 0.0:                      # the sword arm carries weight, so it swings less
-					p[Person.RZ] = lerpf(p[Person.RZ], 0.10, 0.30 * loose * gait.weight)
-					var sw_: float = p[Person.RZ] - 0.10
-					p[Person.BY] += sw_ * 0.9 * loose
+				gait.stand(p, (1.0 - gait.weight) * 0.8, delta)
+				var going: float = gait.weight * smoothstep(1.2, 3.0, speed_now) * (1.0 - guard_up * 0.6)
+				if going > 0.0:
+					p = Person.mix(p, _posed(p, M.RUN), going)
+				gait.travel(p, local.normalized() * speed_now, delta, 1.0 - 0.55 * guard_up * (1.0 - run * 0.5), clampf((speed_now - 4.0) / 1.2, 0.0, 1.0), 0.0)
 				if gait.landed > 0:
 					main.sfx.play_at("step", global_position, randf_range(0.85, 1.15))
 			shield_amt = move_toward(shield_amt, 1.0 if shielding else 0.0, delta * 11.0)
@@ -1018,20 +1026,26 @@ func animate(delta: float) -> void:
 				p[Person.SP] += 0.12 * tuck
 		"heavy":
 			Person.set_pose(p, M.STANCE)
-			p = Person.sample(M.HEAVY.keys, p, minf(state_time, move.hold))
+			p = Motion.action("heavy", p, minf(state_time, move.hold), 9.0, 10.0)
+			p[Person.TWO] = smoothstep(0.05, 0.35, state_time)
 			if charge > 0.0:
 				p[Person.RX] += randf_range(-0.004, 0.004) * charge
 				p[Person.RY] += randf_range(-0.004, 0.004) * charge
 				p[Person.PY] -= 0.02 * charge
 		"attack", "finish":
 			Person.set_pose(p, M.STANCE)
-			p = Person.sample(move.keys, p, state_time)
+			if move.has("clip"):
+				p = Motion.action(move.clip, p, state_time, move.cancel, float(move.end) + 0.12)
+				if move.get("two", false):
+					p[Person.TWO] = smoothstep(0.0, 0.22, state_time) * (1.0 - smoothstep(float(move.cancel) - 0.05, move.end, state_time)) if move.name != "heavy" else 1.0 - smoothstep(float(move.cancel) - 0.05, move.end, state_time)
+			else:
+				p = Person.sample(move.keys, p, state_time)
 		"step":
 			Person.set_pose(p, M.STANCE)
 			pose_step(p, state_time / STEP_TIME)
 		"roll":
 			Person.set_pose(p, M.CARRY)
-			pose_roll(p, state_time / ROLL_TIME)
+			p = Motion.action("roll", p, state_time, ROLL_TIME - 0.16, ROLL_TIME + 0.10)
 		"hurt":
 			Person.set_pose(p, M.STANCE)
 			p = Person.sample(M.HURT, p, state_time)
@@ -1050,9 +1064,12 @@ func animate(delta: float) -> void:
 	if state != "dead":
 		var br := sin(breath * 2.1)
 		var tired := 1.0 - stamina / max_stamina
-		p[Person.SP] += br * (0.010 + 0.022 * tired)
-		p[Person.RY] += br * 0.004
-		p[Person.LY] += br * 0.004
+		var calm := 1.0 if state in ["move", "rest", "drink"] else 0.4
+		p[Person.SP] -= br * (0.014 + 0.026 * tired) * calm
+		p[Person.HP] += br * (0.010 + 0.016 * tired) * calm
+		p[Person.RY] += br * (0.007 + 0.010 * tired) * calm
+		p[Person.LY] += br * (0.007 + 0.010 * tired) * calm
+		p[Person.PY] += br * (0.002 + 0.004 * tired) * calm
 		land_dip = move_toward(land_dip, 0.0, delta * 0.7)
 		p[Person.PY] -= land_dip
 		p[Person.SP] += land_dip * 1.2
@@ -1071,6 +1088,8 @@ func animate(delta: float) -> void:
 			pose_v.resize(pose.size())
 			for i in pose.size():
 				pose_v[i] = clampf((pose[i] - before[i]) / maxf(delta, 0.004), -5.0, 5.0)
+	var weighty: bool = state in ["move", "drink", "aim", "throw", "hurt", "broken"] and tuck < 0.5
+	gait.heft(pose, 0.9 if weighty else 0.0, delta)
 	var mode := 2
 	if state in ["roll", "dead", "rest", "step"] or not is_on_floor() and air_time > 0.08:
 		mode = 0
@@ -1093,7 +1112,7 @@ func turn_model(yaw: float, delta: float) -> void:
 
 func _blink() -> float:
 	var t := fposmod(breath * 0.9, 4.1)
-	return 0.45 if t < 0.12 else 0.0
+	return 0.45 if t < 0.12 else 0.13 + 0.03 * sin(breath * 0.31)
 
 
 func _posed(p: PackedFloat32Array, d: Dictionary) -> PackedFloat32Array:
@@ -1145,26 +1164,3 @@ func pose_step(p: PackedFloat32Array, t: float) -> void:
 	p[c + 1] += 0.05 * maxf(0.0, sin(t * PI * 2.0 - 1.2))
 	p[c + 2] -= z * 0.26 * lean
 	p[c + 3] += 0.7 * lean * maxf(z, 0.3)
-
-
-func pose_roll(p: PackedFloat32Array, t: float) -> void:
-	var e := smoothstep(0.02, 0.86, t)
-	var tk := smoothstep(0.0, 0.18, t) * (1.0 - smoothstep(0.70, 0.98, t))
-	var over := smoothstep(0.10, 0.80, t)
-	p[Person.PP] = TAU * (over * 0.85 + e * 0.15) if t < 0.93 else 0.0
-	p[Person.PY] = -0.50 * tk - 0.10 * (1.0 - tk) * float(t < 0.98)
-	p[Person.PZ] = 0.10 * tk
-	p[Person.PR] = 0.35 * tk
-	p[Person.SP] = 0.95 * tk + 0.10
-	p[Person.HP] = 0.75 * tk
-	p[Person.TK] = tk
-	p[Person.TY] = -0.36
-	p[Person.TZ] = 0.30
-	p[Person.RX] = lerpf(0.10, -0.02, tk)
-	p[Person.RY] = lerpf(-0.44, -0.28, tk)
-	p[Person.RZ] = lerpf(0.08, 0.30, tk)
-	p[Person.LX] = lerpf(-0.10, 0.10, tk)
-	p[Person.LY] = lerpf(-0.46, -0.24, tk)
-	p[Person.LZ] = lerpf(0.05, 0.32, tk)
-	if t >= 0.93:
-		p[Person.PY] = -0.10

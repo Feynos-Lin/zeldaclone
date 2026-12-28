@@ -3,9 +3,10 @@ from head import *; import view, dress, body
 from mathutils import Vector
 A=os.path.abspath; os.makedirs('out',exist_ok=True); os.makedirs('glb',exist_ok=True)
 # garment -> (fabric, tile metres, sRGB colour, roughness offset, relief)
-G=dict(trousers=('linen',.17,(.47,.42,.37)),tunic=('wool',.15,(.44,.275,.18)),boots=('leather',.30,(.33,.225,.15)),soles=('leather',.2,(.17,.12,.085)),rope=('fibre',.10,(.70,.58,.40)),dress=('wool',.15,(.30,.40,.235)),apron=('linen',.17,(.70,.61,.47)),
- hose=('linen',.12,(.20,.18,.165)),mail=('mail',.30,(.62,.62,.64)),tabard=('wool',.13,(.36,.17,.45)),gold=('fibre',.06,(.86,.62,.20)),steel=('steel',.6,(.62,.62,.64)),glove=('leather',.16,(.26,.18,.125)),wood=('wood',.35,(.44,.29,.17)),leather=('leather',.3,(.27,.18,.12)),
- shieldwood=('wood',.5,(.36,.24,.15)),trim_hero=('wool',.12,(.25,.155,.095)),trim_child=('wool',.12,(.33,.33,.18)),trim_lady=('wool',.12,(.22,.30,.17)),trim_guard=('wool',.12,(.80,.60,.24)),tunic_child=('wool',.15,(.45,.44,.255)),tunic_moss=('wool',.15,(.33,.36,.25)),tunic_tan=('wool',.15,(.52,.44,.31)),tunic_green=('wool',.14,(.24,.31,.19)),trousers_brown=('linen',.17,(.33,.25,.18)),nightdress=('linen',.17,(.74,.70,.62)),rags=('linen',.19,(.36,.30,.23)),rags_dark=('linen',.19,(.21,.185,.16)),rags_grey=('linen',.19,(.29,.29,.27)),shroud=('linen',.19,(.42,.39,.33)),tabard_dead=('wool',.17,(.20,.13,.15)),steel_rust=('rust',.55,(1,1,1)),mail_rust=('mail',.34,(.30,.22,.17)),straw=('fibre',.16,(.70,.56,.33)),trousers_child=('linen',.17,(.40,.29,.19)))
+G=dict(trousers=('linen',.17,(.47,.42,.37)),tunic=('wool',.15,(.385,.25,.165)),boots=('leather',.30,(.33,.225,.15)),soles=('leather',.2,(.17,.12,.085)),rope=('fibre',.10,(.70,.58,.40)),dress=('wool',.15,(.265,.315,.215)),apron=('linen',.17,(.70,.61,.47)),
+ hose=('linen',.12,(.20,.18,.165)),mail=('mail',.30,(.62,.62,.64)),tabard=('wool',.13,(.275,.175,.315)),gold=('fibre',.06,(.66,.49,.20)),steel=('steel',.6,(.62,.62,.64)),glove=('leather',.16,(.26,.18,.125)),wood=('wood',.35,(.44,.29,.17)),leather=('leather',.3,(.27,.18,.12)),
+ shieldwood=('wood',.5,(.36,.24,.15)),trim_hero=('wool',.12,(.25,.155,.095)),trim_child=('wool',.12,(.33,.33,.18)),trim_lady=('wool',.12,(.22,.30,.17)),trim_guard=('wool',.12,(.58,.45,.23)),tunic_child=('wool',.15,(.385,.375,.25)),tunic_moss=('wool',.15,(.33,.36,.25)),tunic_tan=('wool',.15,(.52,.44,.31)),tunic_green=('wool',.14,(.24,.31,.19)),trousers_brown=('linen',.17,(.33,.25,.18)),nightdress=('linen',.17,(.74,.70,.62)),rags=('linen',.19,(.36,.30,.23)),rags_dark=('linen',.19,(.21,.185,.16)),rags_grey=('linen',.19,(.29,.29,.27)),shroud=('linen',.19,(.42,.39,.33)),tabard_dead=('wool',.17,(.20,.13,.15)),steel_rust=('rust',.55,(1,1,1)),mail_rust=('mail',.34,(.30,.22,.17)),straw=('fibre',.16,(.70,.56,.33)),trousers_child=('linen',.17,(.40,.29,.19)),
+ mantle=('wool',.13,(.235,.225,.19)),shawl=('wool',.10,(.40,.33,.30)),scarf_red=('wool',.11,(.33,.155,.125)),under=('linen',.15,(.60,.55,.45)),wraps=('linen',.13,(.44,.385,.31)),wraps_foul=('linen',.13,(.27,.235,.18)),patch=('linen',.14,(.30,.29,.26)),strap=('leather',.22,(.205,.135,.09)),bracer=('leather',.26,(.27,.17,.105)),quiver=('leather',.28,(.25,.155,.10)),steel_old=('steel',.4,(.40,.385,.36)))
 def texset(k):
     if os.path.exists(f'out/{k}_a.jpg') and '--tex' not in sys.argv: return
     fab,_,c=G[k]; d=np.load(f'tex/{fab}.npz'); a=np.clip(np.power(np.array(c),2.2)*(d['shade']/d['shade'].mean())[...,None],0,1)**(1/2.2) if 'col' not in d else d['col']**(1/2.2); cv2.imwrite(f'out/{k}_a.jpg',(a[...,::-1]*255).astype(np.uint8),[1,93]); cv2.imwrite(f'out/{fab}_n.jpg',(np.clip(d['nrm'][...,::-1],0,1)*255).astype(np.uint8),[1,94]); r=np.clip(d['rough'],.12 if fab=='steel' else .3,1); R=(r*255).astype(np.uint8); cv2.imwrite(f'out/{fab}_r.jpg',cv2.merge([(np.broadcast_to(d['metal'],R.shape)*255).astype(np.uint8),R,np.full_like(R,255)]),[1,93])
@@ -31,6 +32,13 @@ def shade(m,P,kind):
     k=ndi_smooth(m,k,E,10); k=k/(np.percentile(np.abs(k),92)+1e-9); o=1-.30*np.clip(k,0,1.2)+.08*np.clip(-k,0,1); o*=1+.10*fbm(m.v,2.2,4); g=np.clip(1-m.v[:,1]/.42,0,1)**1.5
     if kind in('steel',): o=1-.35*np.clip(k,0,1)-.25*np.clip(fbm(m.v,5,4)-.1,0,1)-.12*np.clip(fbm(m.v,22,9),0,1)
     col=np.repeat(o[:,None],3,1); d=np.array([.62,.53,.43]); w=(.55*g*(.7+.5*fbm(m.v,7,8)))[:,None]; return np.clip(col*(1-w)+d*w*o[:,None],.08,1)
+def bends(P,m,part):
+    """cloth creases most at elbows, armpits, waist, crotch and knees"""
+    J=P.J; h=P.H/1.74; b=np.full(len(m.v),.22)
+    if part in('armour','rope','arrows','quiver','studs','buckle','beltbuckle','scabbard','hilt','shaft','spearhead','shield','shieldrim','soles'): return b*0
+    for j,r,a in(('lowerarm01',.085,.9),('upperarm01',.10,.8),('upperleg01',.12,.6),('lowerleg01',.10,.9),('foot',.07,.8)):
+        for q in('.L','.R'): b=np.maximum(b,a*np.exp(-(np.linalg.norm(m.v-J[j+q][2],axis=1)/(r*h))**2))
+    b=np.maximum(b,.75*np.exp(-((m.v[:,1]-J['spine05'][2][1])/(.065*h))**2)*(P.regt(m.v)['arm']<.4)); return b
 def ndi_smooth(m,k,E,it):
     from scipy.sparse import coo_matrix
     n=len(k); W=coo_matrix((np.ones(len(E)),(E[:,0],E[:,1])),(n,n)).tocsr(); d=np.asarray(W.sum(1)).ravel()+1e-9
@@ -39,6 +47,8 @@ def ndi_smooth(m,k,E,it):
 def put(m,name,mt,uv,W,arm,bn,col=None,corner=True):
     o=m.obj(name); me=o.data; l=me.uv_layers.new(name='UV'); f=np.concatenate([np.asarray(a) for a in m.f]); uv=uv if corner else uv[f]; l.data.foreach_set('uv',uv.astype(np.float32).ravel())
     if col is not None: a=me.color_attributes.new('Col','BYTE_COLOR','POINT'); a.data.foreach_set('color',np.c_[col,np.ones(len(col))].astype(np.float32).ravel()); me.color_attributes.active_color=a
+    if col is not None and hasattr(m,'bend'):       # second UVs carry: how much this spot creases, and its height above the ground
+        l2=me.uv_layers.new(name='UV2'); l2.data.foreach_set('uv',np.stack([m.bend,m.v[:,1]],1)[f].astype(np.float32).ravel()); me.uv_layers.active=me.uv_layers['UV']
     if hasattr(m,'nr'): me.normals_split_custom_set_from_vertices(B2(m.nr).tolist())
     me.materials.append(mt); skinw(o,W,bn); return o
 def skinw(o,W,bn):
@@ -49,7 +59,7 @@ def skinw(o,W,bn):
         g=o.vertex_groups.new(name=b); q=(W[i,j]*50).round().astype(int)
         for v in np.unique(q):
             if v: g.add(i[q==v].tolist(),v/50,'REPLACE')
-LITE_N=dict(armour=26000,mail=5000,tunic=6000,dress=7000,tabard=5000,trousers=4500,gauntlets=3500,rope=1500,boots=2600,gloves=2600)
+LITE_N=dict(cloak=5000,cowl=5000,legwraps=4200,forewraps=2400,bracers=5000,laces=1400,quiver=2600,arrows=700,fletching=1500,pouches=2200,stitch=1200,shirt=2200,armour=26000,mail=5000,tunic=6000,dress=7000,tabard=5000,trousers=4500,gauntlets=3500,rope=1500,boots=2600,gloves=2600)
 def decimate(m,n):
     o=m.obj('d'); d=o.modifiers.new('d','DECIMATE'); d.ratio=n/max(1,sum(len(f)-2 for f in m.f)); r=ev(o); bpy.data.objects.remove(o); return r
 def noarm(P,m,W,part):
@@ -89,6 +99,7 @@ def person(n,S=4096,skinmaps=True,lite=False):
         if part in('gloves','gauntlets'):   # from the bare hand itself: the nearest point of the suit may be a thigh
             u=np.unique(P.h['F']['body'][...,0]); u=u[(P.R['hand'][u]>.02)|(P.R['arm'][u]>.6)]; d,j=cKDTree(P.V[u]).query(m.v,k=5); w=1/(d+2e-3)**2; w/=w.sum(1,keepdims=True); W=(P.W[u][j]*w[...,None]).sum(1)
         else: W=noarm(P,m,W,part)
+        if part in('quiver','arrows','fletching','pouches','studs'): W=one('root',len(m.v))
         if part in('shaft','spearhead'): W=one(hp,len(m.v))
         if part in('scabbard','hilt'): W=one('root',len(m.v))
         if part in('shield','shieldrim'): W=one('spine02' if 'spine02' in bn else 'spine03',len(m.v))
@@ -96,12 +107,14 @@ def person(n,S=4096,skinmaps=True,lite=False):
             y0=P.J['upperleg01.L'][2][1]; q=np.clip((y0-m.v[:,1])/.10,0,1)[:,None]*(.32 if part in('dress','apron') else .14); W=W*(1-q)+one('root',1)*q
         if part=='armour': c=P.V[P.bodyi]; hd=(m.v[:,1]>P.nk[1]+.055)&(np.abs(m.v[:,0])<.16); W[hd]=one('head',1)
         if lite and len(f)>LITE_N.get(part,2600): m=decimate(m,LITE_N.get(part,2600)); W=near(v,W,m.v)
+        m.bend=bends(P,m,part)
         O.append(put(m,part.capitalize(),material(t,f'out/{t}_a.jpg',f'out/{fab}_n.jpg',f'out/{fab}_r.jpg',ns=.8),boxuv(m,tile),W,arm,bn,shade(m,P,t)))
     for o in O: o.parent=arm; d=o.modifiers.new('Armature','ARMATURE'); d.object=arm
     return P,arm,O
 def export(n,lite=False):
     bpy.ops.object.select_all(action='SELECT'); p=A(f"glb/{n}{'_lite' if lite else ''}.glb"); bpy.ops.export_scene.gltf(filepath=p,export_format='GLB',use_selection=True,export_yup=True,export_vertex_color='ACTIVE',export_image_format='NONE',export_texcoords=True,export_normals=True,export_tangents=False,export_animations=False,export_skins=True,export_def_bones=False); return os.path.getsize(p)//2**20
 if __name__=='__main__':
+    import json; json.dump({k:g[0] for k,g in G.items()},open('glb/materials.json','w')); json.dump({k:g[1] for k,g in G.items()},open('glb/tiles.json','w'))
     for n in sys.argv[1].split(','):
         for lite in (False,True):
             if lite and '--nolite' in sys.argv or not lite and '--liteonly' in sys.argv: continue

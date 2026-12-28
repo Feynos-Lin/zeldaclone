@@ -112,12 +112,13 @@ func _physics_process(delta: float) -> void:
 
 	zoom = maxf(zoom - delta, 0.0)
 	var want: Vector3 = player.global_position + Vector3(0, 1.46, 0)
-	focus = focus.lerp(want, minf(1.0, 13.0 * delta))
+	var held := 1.0 - exp(-7.0 * delta)
+	focus = Vector3(lerpf(focus.x, want.x, held), lerpf(focus.y, want.y, 1.0 - exp(-9.0 * delta)), lerpf(focus.z, want.z, held))
 	var close := smoothstep(0.0, 0.4, zoom)
 	var big: float = (float(player.target.size) - 1.0) if locked else 0.0
 	var b := Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, pitch)
 	var side := lerpf(0.42, 0.62, lock_k) * (1.0 - 0.3 * close)
-	var dist := lerpf(3.4, 3.9 + big * 3.0, lock_k) - 1.1 * close - (0.9 if player.state == "aim" else 0.0)
+	var dist := lerpf(3.55, 4.0 + big * 3.0, lock_k) - 1.1 * close - (0.9 if player.state == "aim" else 0.0)
 	if main.interiors != null and main.interiors.inside >= 0:
 		dist = minf(dist, 2.7)
 	var pivot := focus + b.x * side + Vector3(0, 0.10 + big * 0.3, 0)

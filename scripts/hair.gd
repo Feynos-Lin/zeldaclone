@@ -62,7 +62,7 @@ func update(delta: float) -> void:
 			var pace := (h1 - h0) / delta                 # most of the air travels along with him; the rest drags
 			var d: Vector3 = (tip[i] as Vector3) - home
 			var flutter := Vector3(sin(t * 5.1 + i * 1.7), sin(t * 6.3 + i * 2.9) * 0.4, sin(t * 4.3 + i * 2.3)) * (0.15 + gust * 0.5)
-			var a: Vector3 = d * -210.0 - ((vel[i] as Vector3) - pace * 0.90) * 9.0 + g * 0.9 + wind + flutter
+			var a: Vector3 = d * -210.0 - ((vel[i] as Vector3) - pace * 0.90) * 9.0 + g * 0.40 + wind + flutter
 			vel[i] = (vel[i] as Vector3) + a * h
 			tip[i] = (tip[i] as Vector3) + (vel[i] as Vector3) * h
 			d = (tip[i] as Vector3) - home

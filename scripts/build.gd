@@ -70,6 +70,7 @@ static func item_mat(mesh_res: Mesh) -> ShaderMaterial:
 	var src := mesh_res.surface_get_material(0) as ShaderMaterial
 	if src != null:
 		m.set_shader_parameter("front_tex", src.get_shader_parameter("front_tex"))
+	m.set_shader_parameter("wear", load("res://assets/people/tex/wear.png"))
 	m.set_shader_parameter("grain", load("res://assets/people/tex/steel_n.jpg"))
 	return m
 
@@ -89,7 +90,7 @@ static func turned(profile: Array, segs: int = 40, wob: float = 0.0) -> ArrayMes
 ## Round wooden shield, face along +Y: planks, a steel rim, a domed boss and rivets.
 static func build_buckler(root: Node3D) -> void:
 	var wood := paint_mat(Color(0.50, 0.33, 0.19), "leather")
-	var steel := paint_mat(Color(0.72, 0.72, 0.72), "metal")
+	var steel := paint_mat(Color(0.50, 0.48, 0.45), "metal")
 	var R := 0.225
 	mesh(root, turned([[0.001, -0.020], [R, -0.034], [R + 0.004, -0.028], [R, -0.018], [R * 0.75, -0.004], [R * 0.45, 0.006], [0.001, 0.010]], 48), Vector3.ZERO, wood)
 	var rim := TorusMesh.new()

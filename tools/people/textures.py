@@ -36,3 +36,24 @@ st=dict(np.load('tex/steel.npz')); b=noise(1.4,2,200,seed=61); f=noise(.9,30,480
 ox=np.stack([.30+.10*f,.155+.055*f,.085+.03*f],-1)*(1+.22*b[...,None]); col=np.clip(np.stack([st['shade']*.33]*3,-1)*(1-m[...,None])+np.clip(ox,.02,1)*m[...,None]*.62,0,1); h=m*1.6+f*m*.9
 np.savez_compressed('tex/rust.npz',shade=np.ones((S,S),np.float32),col=col.astype(np.float32),rough=np.clip(st['rough']*(1-m)+.88*m,0,1).astype(np.float32),nrm=nmap(h,1.3).astype(np.float32),metal=(1-m*.92).astype(np.float32))
 print('ok')
+
+# wear, shared by everything anyone wears: R stains and fading, G speckle, B scratches and thin threads, A fine grit; and cloth creases
+big=noise(1.6,2,40,seed=71); mid=noise(1.2,8,140,seed=72); spk=noise(.35,60,500,seed=73); u8=lambda q,a=.22: np.clip((.5+q*a)*255,0,255).astype(np.uint8)
+sc=np.zeros((S,S),np.float32); r=np.random.default_rng(9)
+for _ in range(1500):
+    p=r.integers(0,S,2); a=r.uniform(0,np.pi); l=r.uniform(6,90)*r.random(); e=(int(p[0]+l*np.cos(a)),int(p[1]+l*np.sin(a)))
+    for dx in(-S,0,S):
+        for dy in(-S,0,S): cv2.line(sc,(int(p[0])+dx,int(p[1])+dy),(e[0]+dx,e[1]+dy),float(r.uniform(.2,1)),1,cv2.LINE_AA)
+os.makedirs('out',exist_ok=True); cv2.imwrite('out/wear.png',cv2.merge([np.clip(sc*255,0,255).astype(np.uint8),u8(mid),u8(big),u8(spk)]))
+w1=noise(1.7,2,30,seed=81)*.055; w2=noise(1.7,2,30,seed=82)*.055; X=(x+w1)%1; Y=(y+w2)%1
+def ridges(ang,f,sd):
+    n1=noise(1.5,2,12,seed=sd)*1.1; ph=(np.cos(ang)*x*f[0]+np.sin(ang)*y*f[1])*2*np.pi+n1*2.2; v=1-np.abs(np.sin(ph*.5)); return v**3.2*np.clip(noise(1.4,2,8,seed=sd+40)*.6+.45,0,1)
+h=np.zeros((S,S))
+for i,(fx,fy) in enumerate(((2,8),(-4,6),(6,4),(1,10),(-7,3))): 
+    ph=(x*fx+y*fy)*2*np.pi+noise(1.5,2,10,seed=90+i)*2.6; h=np.maximum(h,(1-np.abs(np.sin(ph*.5)))**2.6*np.clip(noise(1.5,2,7,seed=120+i)*.7+.35,0,1))
+h=cv2.GaussianBlur(np.tile(h,(3,3)).astype(np.float32),(0,0),3.)[S:2*S,S:2*S]; n=nmap(h,26.); cv2.imwrite('out/crease_n.png',np.dstack([(np.clip(n[...,::-1],0,1)*255).astype(np.uint8),(np.clip(h/h.max(),0,1)*255).astype(np.uint8)]))
+# skin: pores and fine lines
+pr=np.zeros((S,S),np.float32)
+for _ in range(16000):
+    p=r.integers(0,S,2); cv2.circle(pr,(int(p[0]),int(p[1])),1,float(r.uniform(.3,1)),-1,cv2.LINE_AA)
+ln=np.abs(noise(1.0,14,120,1,.6,seed=95)); h=-cv2.GaussianBlur(pr,(0,0),1.1)*1.6-np.clip(1-ln/.22,0,1)*.55+noise(.8,60,300,seed=96)*.10; cv2.imwrite('out/pores_n.jpg',(np.clip(nmap(h,1.5)[...,::-1],0,1)*255).astype(np.uint8),[1,93])

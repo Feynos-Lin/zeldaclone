@@ -22,7 +22,8 @@ for n in who:
         if not os.path.exists(o) or os.path.getmtime(s)>os.path.getmtime(o): im=cv2.imread(s); cv2.imwrite(o,cv2.resize(im,(1024,1024) if n in FULL else (2048,2048),interpolation=cv2.INTER_AREA),[1,90])
         imp(o,t=='n')
     for f in glob.glob(P+f'out/{n}_*.png'): cp(f,A+'tex/'+os.path.basename(f)); imp(A+'tex/'+os.path.basename(f))
-G=json.load(open(P+'glb/materials.json')); cp(P+'glb/materials.json',A+'materials.json')
+G=json.load(open(P+'glb/materials.json')); cp(P+'glb/materials.json',A+'materials.json'); cp(P+'glb/tiles.json',A+'tiles.json')
+for q in('wear.png','crease_n.png','pores_n.jpg'): cp(P+'out/'+q,A+'tex/'+q); imp(A+'tex/'+q)
 for k in G: 
     if os.path.exists(P+f'out/{k}_a.jpg'): cp(P+f'out/{k}_a.jpg',A+f'tex/{k}_a.jpg'); imp(A+f'tex/{k}_a.jpg')
 for f in set(G.values()):
